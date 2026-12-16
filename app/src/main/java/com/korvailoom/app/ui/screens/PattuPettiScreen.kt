@@ -40,6 +40,7 @@ import com.korvailoom.app.domain.model.LoomLevel
 import com.korvailoom.app.domain.model.WovenSnapshot
 import com.korvailoom.app.ui.canvas.StackedSareePreview
 import com.korvailoom.app.ui.canvas.WovenBorderStrip
+import com.korvailoom.app.ui.canvas.rememberShimmerPhaseState
 import com.korvailoom.app.ui.theme.KorvaiColors
 import com.korvailoom.app.ui.theme.atelierParchmentBackground
 
@@ -51,11 +52,23 @@ fun PattuPettiScreen(
     onOpenLevel: (String) -> Unit,
     onOpenSaree: (String) -> Unit
 ) {
-    val completedSarees = PuzzleCatalog.sarees.filter { progress.isSareeComplete(it) }
-    val wovenBands = PuzzleCatalog.allLevels.mapNotNull { level ->
-        val snap = progress.solvedWeaves[level.id] ?: return@mapNotNull null
-        level to snap
+    val completedSarees = remember(progress.solvedWeaves) {
+        PuzzleCatalog.sarees.filter { progress.isSareeComplete(it) }
     }
+    val wovenBands = remember(progress.solvedWeaves) {
+        PuzzleCatalog.allLevels.mapNotNull { level ->
+            val snap = progress.solvedWeaves[level.id] ?: return@mapNotNull null
+            level to snap
+        }
+    }
+
+    // Single shared shimmer clock for all woven sarees, border strips, and swatch sheet
+    val shimmerPhaseState = rememberShimmerPhaseState(
+        enabled = wovenBands.isNotEmpty(),
+        durationMillis = 5000,
+        label = "pattuPettiShimmer"
+    )
+    val shimmerPhaseProvider = remember(shimmerPhaseState) { { shimmerPhaseState.value } }
 
     var inspected by remember { mutableStateOf<Pair<LoomLevel, WovenSnapshot>?>(null) }
 
@@ -218,8 +231,12 @@ fun PattuPettiScreen(
                                     )
                                 }
 
+                                val sareeBands = remember(saree.id, progress.solvedWeaves) {
+                                    saree.bands.map { progress.solvedWeaves[it.id] }
+                                }
                                 StackedSareePreview(
-                                    bands = saree.bands.map { progress.solvedWeaves[it.id] },
+                                    bands = sareeBands,
+                                    shimmerPhaseProvider = shimmerPhaseProvider,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(150.dp)
@@ -241,7 +258,9 @@ fun PattuPettiScreen(
 
                 items(wovenBands, key = { it.first.id }) { pair ->
                     val (level, snapshot) = pair
-                    val sareeName = PuzzleCatalog.getSaree(level.sareeId)?.englishName.orEmpty()
+                    val sareeName = remember(level.sareeId) {
+                        PuzzleCatalog.getSaree(level.sareeId)?.englishName.orEmpty()
+                    }
                     Surface(
                         onClick = { inspected = pair },
                         shape = RoundedCornerShape(14.dp),
@@ -286,6 +305,7 @@ fun PattuPettiScreen(
 
                             WovenBorderStrip(
                                 snapshot = snapshot,
+                                shimmerPhaseProvider = shimmerPhaseProvider,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(62.dp)
@@ -329,6 +349,7 @@ fun PattuPettiScreen(
                 WovenBorderStrip(
                     snapshot = snapshot,
                     highlightCenterTile = true,
+                    shimmerPhaseProvider = shimmerPhaseProvider,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(106.dp)

@@ -232,4 +232,35 @@ class KorvaiLoomEngineTest {
         val undoneState = KorvaiLoomEngine.undo(resetState)
         assertEquals(listOf(GridCell(0, 0), GridCell(0, 1), GridCell(0, 2)), undoneState.paths[SilkColor.C])
     }
+
+    @Test
+    fun test_isSolved_and_buildWovenSnapshot_reject_incomplete_overlap_and_bad_crossing_turn() {
+        val crossingLevel = validCrossing3x3Level()
+
+        // Both paths connected and cover crossing (1,1) with 90-degree turns instead of straight-through
+        val turningState = KorvaiLoomEngine.initialState(crossingLevel).copy(
+            paths = mapOf(
+                SilkColor.C to listOf(
+                    GridCell(0, 0), GridCell(1, 0), GridCell(1, 1), GridCell(2, 1), GridCell(2, 2)
+                ),
+                SilkColor.Z to listOf(
+                    GridCell(0, 2), GridCell(0, 1), GridCell(1, 1), GridCell(1, 2), GridCell(2, 0)
+                )
+            )
+        )
+        assertFalse(KorvaiLoomEngine.isSolved(turningState))
+        assertNull(KorvaiLoomEngine.buildWovenSnapshot(turningState))
+
+        // Duplicate cell inside a path even when total cell count matches gridArea + crossings
+        val simpleLevel = simple3x3Level()
+        val duplicateState = KorvaiLoomEngine.initialState(simpleLevel).copy(
+            paths = mapOf(
+                SilkColor.C to listOf(GridCell(0, 0), GridCell(0, 1), GridCell(0, 0), GridCell(0, 1), GridCell(0, 2)),
+                SilkColor.Z to listOf(GridCell(1, 0), GridCell(1, 2)),
+                SilkColor.P to listOf(GridCell(2, 0), GridCell(2, 2))
+            )
+        )
+        assertFalse(KorvaiLoomEngine.isSolved(duplicateState))
+        assertNull(KorvaiLoomEngine.buildWovenSnapshot(duplicateState))
+    }
 }

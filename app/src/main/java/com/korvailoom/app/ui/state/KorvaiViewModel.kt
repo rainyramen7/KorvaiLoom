@@ -1,5 +1,6 @@
 package com.korvailoom.app.ui.state
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -18,9 +19,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class LoomUiState(
     val loomState: LoomState,
     val revealStage: RevealStage = RevealStage.PLAYING,
@@ -38,6 +42,15 @@ class KorvaiViewModel(
         started = SharingStarted.Eagerly,
         initialValue = UserProgress()
     )
+
+    val hapticsEnabled: StateFlow<Boolean> = progress
+        .map { it.hapticsEnabled }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = true
+        )
 
     private val _currentRoute = MutableStateFlow<KorvaiRoute>(KorvaiRoute.Home)
     val currentRoute: StateFlow<KorvaiRoute> = _currentRoute.asStateFlow()
@@ -107,6 +120,7 @@ class KorvaiViewModel(
         if (current.revealStage != RevealStage.PLAYING) return
         preDragPaths = current.loomState.paths
         val updated = KorvaiLoomEngine.beginDrag(current.loomState, cell)
+        if (updated == current.loomState) return
         _loomUi.value = current.copy(loomState = updated)
     }
 
@@ -124,6 +138,7 @@ class KorvaiViewModel(
         preDragPaths = null
         if (current.revealStage != RevealStage.PLAYING || pre == null) return
         val finalized = KorvaiLoomEngine.endDrag(current.loomState, pre)
+        if (finalized == current.loomState) return
         _loomUi.value = current.copy(loomState = finalized)
     }
 
@@ -145,6 +160,7 @@ class KorvaiViewModel(
         val current = _loomUi.value ?: return
         if (current.revealStage != RevealStage.PLAYING) return
         val undone = KorvaiLoomEngine.undo(current.loomState)
+        if (undone == current.loomState) return
         _loomUi.value = current.copy(loomState = undone)
     }
 
@@ -160,6 +176,7 @@ class KorvaiViewModel(
         val current = _loomUi.value ?: return
         if (current.revealStage != RevealStage.PLAYING) return
         val resetState = KorvaiLoomEngine.reset(current.loomState)
+        if (resetState == current.loomState) return
         _loomUi.value = current.copy(loomState = resetState)
     }
 

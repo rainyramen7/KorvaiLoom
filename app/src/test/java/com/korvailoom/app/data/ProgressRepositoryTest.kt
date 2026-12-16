@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,5 +84,41 @@ class ProgressRepositoryTest {
         assertFalse(withBand0.isBandUnlocked(s1, 2))
         assertEquals(1, withBand0.completedBandCount(s1))
         assertFalse(withBand0.isSareeComplete(s1))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun test_preference_writes_reuse_cached_weaves_without_redecoding() = runTest {
+        val dsScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = dsScope,
+            produceFile = { File(tempFolder.root, "test_cache_prefs.preferences_pb") }
+        )
+        val repo = ProgressRepository(dataStore)
+
+        val snap1 = sampleSnapshot()
+        repo.saveSolvedWeave("s1_kattam", snap1)
+        val afterFirstSave = repo.progressFlow.first()
+        val firstWeavesMap = afterFirstSave.solvedWeaves
+        val firstSnapInstance = firstWeavesMap["s1_kattam"]
+
+        // Toggling haptics and switching active saree must NOT re-decode weaves
+        repo.setHapticsEnabled(false)
+        val afterHaptics = repo.progressFlow.first()
+        assertFalse(afterHaptics.hapticsEnabled)
+        assertSame(firstWeavesMap, afterHaptics.solvedWeaves)
+
+        repo.setLastActiveSaree("korvai_mudichu")
+        val afterSareeSwitch = repo.progressFlow.first()
+        assertEquals("korvai_mudichu", afterSareeSwitch.lastActiveSareeId)
+        assertSame(firstWeavesMap, afterSareeSwitch.solvedWeaves)
+
+        // Saving a second weave decodes only the new weave and preserves the first snapshot instance
+        val snap2 = sampleSnapshot().copy(mirrorRepeat = true)
+        repo.saveSolvedWeave("s1_vairaoosi", snap2)
+        val afterSecondSave = repo.progressFlow.first()
+        assertEquals(2, afterSecondSave.solvedWeaves.size)
+        assertSame(firstSnapInstance, afterSecondSave.solvedWeaves["s1_kattam"])
+        assertEquals(snap2, afterSecondSave.solvedWeaves["s1_vairaoosi"])
     }
 }

@@ -1,6 +1,7 @@
 package com.korvailoom.app.data
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -17,6 +18,7 @@ private val Context.korvaiDataStore: DataStore<Preferences> by preferencesDataSt
     name = "korvai_loom_prefs"
 )
 
+@Immutable
 data class UserProgress(
     val solvedWeaves: Map<String, WovenSnapshot> = emptyMap(),
     val lastActiveSareeId: String = PuzzleCatalog.sarees.first().id,
@@ -44,15 +46,16 @@ data class UserProgress(
 
 class ProgressRepository(private val dataStore: DataStore<Preferences>) {
 
+    private class DecodedWeavesCache(
+        val rawValues: Array<String?>,
+        val decoded: Map<String, WovenSnapshot>
+    )
+
+    private val cacheLock = Any()
+    private var lastWeavesCache: DecodedWeavesCache? = null
+
     val progressFlow: Flow<UserProgress> = dataStore.data.map { prefs ->
-        val weaves = mutableMapOf<String, WovenSnapshot>()
-        for (level in PuzzleCatalog.allLevels) {
-            val raw = prefs[weaveKey(level.id)] ?: continue
-            val decoded = WovenSnapshotCodec.decode(raw)
-            if (decoded != null) {
-                weaves[level.id] = decoded
-            }
-        }
+        val weaves = decodeWeavesIncremental(prefs)
         val activeSaree = prefs[KEY_LAST_ACTIVE_SAREE]
             ?.takeIf { PuzzleCatalog.getSaree(it) != null }
             ?: PuzzleCatalog.sarees.first().id
@@ -65,11 +68,51 @@ class ProgressRepository(private val dataStore: DataStore<Preferences>) {
         )
     }
 
+    private fun decodeWeavesIncremental(prefs: Preferences): Map<String, WovenSnapshot> {
+        synchronized(cacheLock) {
+            val prev = lastWeavesCache
+            val keyCount = WEAVE_KEYS.size
+            if (prev != null) {
+                var allUnchanged = true
+                for (i in 0 until keyCount) {
+                    if (prefs[WEAVE_KEYS[i].second] != prev.rawValues[i]) {
+                        allUnchanged = false
+                        break
+                    }
+                }
+                if (allUnchanged) return prev.decoded
+            }
+
+            val nextRaw = arrayOfNulls<String>(keyCount)
+            val weaves = LinkedHashMap<String, WovenSnapshot>()
+            for (i in 0 until keyCount) {
+                val (levelId, key) = WEAVE_KEYS[i]
+                val raw = prefs[key]
+                nextRaw[i] = raw
+                if (raw == null) continue
+
+                if (prev != null && prev.rawValues[i] == raw) {
+                    prev.decoded[levelId]?.let { weaves[levelId] = it }
+                } else {
+                    WovenSnapshotCodec.decode(raw)?.let { weaves[levelId] = it }
+                }
+            }
+            val result: Map<String, WovenSnapshot> = if (weaves.isEmpty()) emptyMap() else weaves
+            lastWeavesCache = DecodedWeavesCache(nextRaw, result)
+            return result
+        }
+    }
+
     suspend fun saveSolvedWeave(levelId: String, snapshot: WovenSnapshot) {
+        val key = weaveKey(levelId)
+        val encoded = WovenSnapshotCodec.encode(snapshot)
+        val sareeId = PuzzleCatalog.getLevel(levelId)?.sareeId
         dataStore.edit { prefs ->
-            prefs[weaveKey(levelId)] = WovenSnapshotCodec.encode(snapshot)
-            PuzzleCatalog.getLevel(levelId)?.let { level ->
-                prefs[KEY_LAST_ACTIVE_SAREE] = level.sareeId
+            if (prefs[key] != encoded) {
+                prefs[key] = encoded
+            }
+            if (sareeId != null && prefs[KEY_LAST_ACTIVE_SAREE] != sareeId) {
+                prefs[KEY_LAST_ACTIVE_SAREE] = sareeId
             }
         }
     }
@@ -77,12 +120,14 @@ class ProgressRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setLastActiveSaree(sareeId: String) {
         if (PuzzleCatalog.getSaree(sareeId) == null) return
         dataStore.edit { prefs ->
+            if (prefs[KEY_LAST_ACTIVE_SAREE] == sareeId) return@edit
             prefs[KEY_LAST_ACTIVE_SAREE] = sareeId
         }
     }
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
+            if (prefs[KEY_HAPTICS_ENABLED] == enabled) return@edit
             prefs[KEY_HAPTICS_ENABLED] = enabled
         }
     }
@@ -90,7 +135,12 @@ class ProgressRepository(private val dataStore: DataStore<Preferences>) {
     companion object {
         private val KEY_LAST_ACTIVE_SAREE = stringPreferencesKey("last_active_saree")
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
-        private fun weaveKey(levelId: String) = stringPreferencesKey("weave_$levelId")
+        private val WEAVE_KEYS: List<Pair<String, Preferences.Key<String>>> =
+            PuzzleCatalog.allLevels.map { it.id to stringPreferencesKey("weave_${it.id}") }
+        private val WEAVE_KEY_BY_ID: Map<String, Preferences.Key<String>> = WEAVE_KEYS.toMap()
+
+        private fun weaveKey(levelId: String): Preferences.Key<String> =
+            WEAVE_KEY_BY_ID[levelId] ?: stringPreferencesKey("weave_$levelId")
 
         fun create(context: Context): ProgressRepository {
             return ProgressRepository(context.applicationContext.korvaiDataStore)

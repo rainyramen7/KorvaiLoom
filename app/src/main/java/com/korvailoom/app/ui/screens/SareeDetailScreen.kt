@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +45,7 @@ import com.korvailoom.app.domain.model.SareeChapter
 import com.korvailoom.app.domain.model.WovenSnapshot
 import com.korvailoom.app.ui.canvas.StackedSareePreview
 import com.korvailoom.app.ui.canvas.WovenBorderStrip
+import com.korvailoom.app.ui.canvas.rememberShimmerPhaseState
 import com.korvailoom.app.ui.theme.KorvaiColors
 import com.korvailoom.app.ui.theme.atelierParchmentBackground
 
@@ -57,11 +59,27 @@ fun SareeDetailScreen(
     onOpenPattuPetti: () -> Unit = {},
     onOpenNextSaree: (String) -> Unit = {}
 ) {
-    val isComplete = progress.isSareeComplete(saree)
-    val nextSaree = PuzzleCatalog.sarees.getOrNull(saree.index + 1)
+    val bandSnapshots = remember(saree.id, progress.solvedWeaves) {
+        saree.bands.map { progress.solvedWeaves[it.id] }
+    }
+    val completedCount = remember(bandSnapshots) {
+        bandSnapshots.count { it != null }
+    }
+    val isComplete = completedCount == saree.bands.size
+    val nextSaree = remember(saree.index) {
+        PuzzleCatalog.sarees.getOrNull(saree.index + 1)
+    }
     var admireFullSaree by rememberSaveable(saree.id, startInFullSaree) {
         mutableStateOf(startInFullSaree && isComplete)
     }
+
+    // Single shared shimmer clock for all woven strips / full saree showcase on this screen
+    val shimmerPhaseState = rememberShimmerPhaseState(
+        enabled = completedCount > 0,
+        durationMillis = 4800,
+        label = "sareeDetailShimmer"
+    )
+    val shimmerPhaseProvider = remember(shimmerPhaseState) { { shimmerPhaseState.value } }
 
     Column(
         modifier = Modifier
@@ -133,7 +151,7 @@ fun SareeDetailScreen(
                 }
             } else {
                 Text(
-                    text = "${progress.completedBandCount(saree)} / 5",
+                    text = "$completedCount / 5",
                     style = MaterialTheme.typography.labelMedium,
                     color = KorvaiColors.MutedInk,
                     maxLines = 1,
@@ -159,7 +177,8 @@ fun SareeDetailScreen(
                     shadowElevation = 3.dp
                 ) {
                     StackedSareePreview(
-                        bands = saree.bands.map { progress.solvedWeaves[it.id] },
+                        bands = bandSnapshots,
+                        shimmerPhaseProvider = shimmerPhaseProvider,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(340.dp)
@@ -246,13 +265,14 @@ fun SareeDetailScreen(
                 }
 
                 itemsIndexed(saree.bands, key = { _, band -> band.id }) { idx, band ->
-                    val solvedSnap = progress.solvedWeaves[band.id]
-                    val unlocked = progress.isBandUnlocked(saree, idx)
+                    val solvedSnap = bandSnapshots[idx]
+                    val unlocked = idx == 0 || bandSnapshots[idx - 1] != null
                     SareeBandCard(
                         band = band,
                         bandNumber = idx + 1,
                         solvedSnapshot = solvedSnap,
                         unlocked = unlocked,
+                        shimmerPhaseProvider = shimmerPhaseProvider,
                         onClick = { if (unlocked) onOpenLevel(band.id) }
                     )
                 }
@@ -269,6 +289,7 @@ private fun SareeBandCard(
     bandNumber: Int,
     solvedSnapshot: WovenSnapshot?,
     unlocked: Boolean,
+    shimmerPhaseProvider: () -> Float,
     onClick: () -> Unit
 ) {
     Surface(
@@ -337,6 +358,7 @@ private fun SareeBandCard(
             if (solvedSnapshot != null) {
                 WovenBorderStrip(
                     snapshot = solvedSnapshot,
+                    shimmerPhaseProvider = shimmerPhaseProvider,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(64.dp)
@@ -351,12 +373,14 @@ private fun SareeBandCard(
                         .background(KorvaiColors.KhadiPlaceholder),
                     contentAlignment = Alignment.Center
                 ) {
-                    val detail = buildString {
-                        append("${band.gridSize}×${band.gridSize} loom")
-                        if (band.crossings.isNotEmpty()) {
-                            append(" · ${band.crossings.size} korvai ${if (band.crossings.size == 1) "crossing" else "crossings"}")
+                    val detail = remember(band.id) {
+                        buildString {
+                            append("${band.gridSize}×${band.gridSize} loom")
+                            if (band.crossings.isNotEmpty()) {
+                                append(" · ${band.crossings.size} korvai ${if (band.crossings.size == 1) "crossing" else "crossings"}")
+                            }
+                            if (band.mirrorRepeat) append(" · mirrored repeat")
                         }
-                        if (band.mirrorRepeat) append(" · mirrored repeat")
                     }
                     Text(
                         text = detail,

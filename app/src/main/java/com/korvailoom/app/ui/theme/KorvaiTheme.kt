@@ -5,16 +5,25 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.korvailoom.app.domain.model.SilkColor
+import kotlin.math.roundToInt
 
 object KorvaiColors {
     val Parchment = Color(0xFFF5EFE3)
@@ -39,21 +48,44 @@ fun SilkColor.baseColor(): Color = Color(baseHex)
 fun SilkColor.highlightColor(): Color = Color(highlightHex)
 fun SilkColor.shadowColor(): Color = Color(shadowHex)
 
-fun Modifier.atelierParchmentBackground(): Modifier = this.drawBehind {
-    drawRect(color = KorvaiColors.Parchment)
-    val grainH = Color(0x0A3C230F)
-    val grainV = Color(0x083C230F)
-    val stepY = 4.dp.toPx().coerceAtLeast(3f)
-    val stepX = 6.dp.toPx().coerceAtLeast(4f)
-    var y = 0f
-    while (y < size.height) {
-        drawRect(color = grainH, topLeft = Offset(0f, y), size = Size(size.width, 1f))
-        y += stepY
+private object ParchmentTileCache {
+    private val GRAIN_H = Color(0x0A3C230F)
+    private val GRAIN_V = Color(0x083C230F)
+    private val lock = Any()
+    private val brushes = HashMap<Int, ShaderBrush>(2)
+
+    fun getBrush(stepX: Int, stepY: Int, density: Density): ShaderBrush {
+        val key = (stepX shl 16) or (stepY and 0xFFFF)
+        synchronized(lock) {
+            brushes[key]?.let { return it }
+            val tile = ImageBitmap(width = stepX, height = stepY)
+            val canvas = Canvas(tile)
+            val drawScope = CanvasDrawScope()
+            val tileSize = Size(stepX.toFloat(), stepY.toFloat())
+            drawScope.draw(
+                density = density,
+                layoutDirection = LayoutDirection.Ltr,
+                canvas = canvas,
+                size = tileSize
+            ) {
+                drawRect(color = KorvaiColors.Parchment)
+                drawRect(color = GRAIN_H, topLeft = Offset.Zero, size = Size(tileSize.width, 1f))
+                drawRect(color = GRAIN_V, topLeft = Offset.Zero, size = Size(1f, tileSize.height))
+            }
+            val brush = ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
+            if (brushes.size >= 4) brushes.clear()
+            brushes[key] = brush
+            return brush
+        }
     }
-    var x = 0f
-    while (x < size.width) {
-        drawRect(color = grainV, topLeft = Offset(x, 0f), size = Size(1f, size.height))
-        x += stepX
+}
+
+fun Modifier.atelierParchmentBackground(): Modifier = this.drawWithCache {
+    val stepY = 4.dp.toPx().coerceAtLeast(3f).roundToInt().coerceAtLeast(3)
+    val stepX = 6.dp.toPx().coerceAtLeast(4f).roundToInt().coerceAtLeast(4)
+    val parchmentBrush = ParchmentTileCache.getBrush(stepX = stepX, stepY = stepY, density = this)
+    onDrawBehind {
+        drawRect(brush = parchmentBrush)
     }
 }
 

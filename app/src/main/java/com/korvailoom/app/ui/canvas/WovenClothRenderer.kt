@@ -6,22 +6,33 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.korvailoom.app.domain.model.SilkColor
 import com.korvailoom.app.domain.model.WovenCell
@@ -34,9 +45,236 @@ import com.korvailoom.app.ui.theme.shadowColor
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.sin
 
+internal enum class TileDetailBucket {
+    COMPACT,
+    STANDARD,
+    LARGE
+}
+
+internal data class TileDetailSpec(
+    val bucket: TileDetailBucket,
+    val steps: Int,
+    val cellPx: Int,
+    val bitmapPx: Int
+)
+
+internal object WovenTileCache {
+
+    private const val MAX_CACHE_BYTES = 12 * 1024 * 1024
+    private const val MAX_ENTRIES = 64
+    private val WEAVE_HIGHLIGHT_COLOR = Color(0xFFFFFAE6)
+    private val WEAVE_SHADOW_COLOR = Color.Black.copy(alpha = 0.20f)
+    private val CROSSING_CAST_SHADOW = Color.Black.copy(alpha = 0.32f)
+
+    private data class TileCacheKey(
+        val snapshot: WovenSnapshot,
+        val mirrorX: Boolean,
+        val bucket: TileDetailBucket
+    )
+
+    internal class CachedWovenTile(
+        val bitmap: ImageBitmap,
+        val byteCount: Int,
+        val metallicRows: IntArray,
+        val metallicCols: IntArray
+    )
+
+    private val lock = Any()
+    private val cache = LinkedHashMap<TileCacheKey, CachedWovenTile>(32, 0.75f, true)
+    private var totalBytes = 0
+
+    internal fun selectTileDetail(gridSize: Int, tileSizePx: Float): TileDetailSpec {
+        val safeGrid = gridSize.coerceAtLeast(1)
+        val drawnCellSize = tileSizePx / safeGrid
+        return when {
+            drawnCellSize < 14f -> TileDetailSpec(
+                bucket = TileDetailBucket.COMPACT,
+                steps = 2,
+                cellPx = 16,
+                bitmapPx = safeGrid * 16
+            )
+            tileSizePx <= 280f -> TileDetailSpec(
+                bucket = TileDetailBucket.STANDARD,
+                steps = 4,
+                cellPx = 40,
+                bitmapPx = safeGrid * 40
+            )
+            else -> TileDetailSpec(
+                bucket = TileDetailBucket.LARGE,
+                steps = 4,
+                cellPx = 80,
+                bitmapPx = safeGrid * 80
+            )
+        }
+    }
+
+    fun getOrCreate(
+        snapshot: WovenSnapshot,
+        mirrorX: Boolean,
+        tileSizePx: Float,
+        density: Density
+    ): CachedWovenTile {
+        val spec = selectTileDetail(snapshot.gridSize, tileSizePx)
+        val key = TileCacheKey(snapshot = snapshot, mirrorX = mirrorX, bucket = spec.bucket)
+        synchronized(lock) {
+            cache[key]?.let { return it }
+        }
+
+        val rendered = renderOffscreenTile(
+            snapshot = snapshot,
+            mirrorX = mirrorX,
+            spec = spec,
+            density = density
+        )
+
+        synchronized(lock) {
+            cache[key]?.let { return it }
+            cache[key] = rendered
+            totalBytes += rendered.byteCount
+            evictIfNeeded()
+        }
+        return rendered
+    }
+
+    private fun evictIfNeeded() {
+        val iterator = cache.entries.iterator()
+        while ((totalBytes > MAX_CACHE_BYTES || cache.size > MAX_ENTRIES) && iterator.hasNext()) {
+            val eldest = iterator.next()
+            totalBytes -= eldest.value.byteCount
+            iterator.remove()
+        }
+    }
+
+    private fun renderOffscreenTile(
+        snapshot: WovenSnapshot,
+        mirrorX: Boolean,
+        spec: TileDetailSpec,
+        density: Density
+    ): CachedWovenTile {
+        val n = snapshot.gridSize
+        val bitmap = ImageBitmap(width = spec.bitmapPx, height = spec.bitmapPx)
+        val canvas = Canvas(bitmap)
+        val drawScope = CanvasDrawScope()
+        val tileSize = Size(spec.bitmapPx.toFloat(), spec.bitmapPx.toFloat())
+        val cellPx = spec.cellPx.toFloat()
+        val steps = spec.steps
+        val sub = cellPx / steps
+        val subSize = Size(sub + 0.3f, sub + 0.3f)
+        val cellDrawSize = Size(cellPx + 0.6f, cellPx + 0.6f)
+        val bandPad = cellPx * 0.14f
+        val bandThick = cellPx - bandPad * 2f
+        val shadowPad = (cellPx * 0.045f).coerceIn(1f, 3.5f)
+        val hiMetallic = WEAVE_HIGHLIGHT_COLOR.copy(alpha = 0.30f)
+        val hiNormal = WEAVE_HIGHLIGHT_COLOR.copy(alpha = 0.13f)
+
+        val metallicRowList = IntArray(n * n)
+        val metallicColList = IntArray(n * n)
+        var metallicCount = 0
+
+        drawScope.draw(
+            density = density,
+            layoutDirection = LayoutDirection.Ltr,
+            canvas = canvas,
+            size = tileSize
+        ) {
+            for (r in 0 until n) {
+                val row = snapshot.cells.getOrNull(r) ?: continue
+                val cy = r * cellPx
+                for (c in 0 until n) {
+                    val srcC = if (mirrorX) n - 1 - c else c
+                    val cell = row.getOrNull(srcC) ?: continue
+                    val cx = c * cellPx
+                    val cellTopLeft = Offset(cx, cy)
+
+                    val isMetallic: Boolean
+                    val underWeft = cell.underWeft
+                    if (underWeft != null) {
+                        val warp = cell.primary
+                        isMetallic = warp.isMetallic || underWeft.isMetallic
+                        drawRect(
+                            color = underWeft.shadowColor(),
+                            topLeft = cellTopLeft,
+                            size = cellDrawSize
+                        )
+                        drawRect(
+                            color = underWeft.baseColor(),
+                            topLeft = Offset(cx, cy + bandPad),
+                            size = Size(cellPx + 0.6f, bandThick)
+                        )
+                        drawRect(
+                            color = CROSSING_CAST_SHADOW,
+                            topLeft = Offset(cx + bandPad - shadowPad, cy + bandPad),
+                            size = Size(bandThick + shadowPad * 2f, bandThick)
+                        )
+                        drawRect(
+                            color = warp.baseColor(),
+                            topLeft = Offset(cx + bandPad, cy),
+                            size = Size(bandThick, cellPx + 0.6f)
+                        )
+                    } else {
+                        val silk = cell.primary
+                        isMetallic = silk.isMetallic
+                        drawRect(
+                            color = silk.baseColor(),
+                            topLeft = cellTopLeft,
+                            size = cellDrawSize
+                        )
+                    }
+
+                    if (isMetallic) {
+                        metallicRowList[metallicCount] = r
+                        metallicColList[metallicCount] = c
+                        metallicCount++
+                    }
+
+                    val hiColor = if (isMetallic) hiMetallic else hiNormal
+                    for (sy in 0 until steps) {
+                        val subY = cy + sy * sub
+                        for (sx in 0 until steps) {
+                            val over = ((sx + sy) and 1) == 0
+                            drawRect(
+                                color = if (over) hiColor else WEAVE_SHADOW_COLOR,
+                                topLeft = Offset(cx + sx * sub, subY),
+                                size = subSize
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val byteCount = spec.bitmapPx * spec.bitmapPx * 4
+        return CachedWovenTile(
+            bitmap = bitmap,
+            byteCount = byteCount,
+            metallicRows = metallicRowList.copyOf(metallicCount),
+            metallicCols = metallicColList.copyOf(metallicCount)
+        )
+    }
+}
+
 object WovenClothRenderer {
+
+    internal val ZARI_PIPING_COLORS = listOf(
+        SilkColor.Z.shadowColor(),
+        SilkColor.Z.highlightColor(),
+        SilkColor.Z.baseColor(),
+        SilkColor.Z.highlightColor(),
+        SilkColor.Z.shadowColor()
+    )
+
+    internal val SHIMMER_SWEEP_COLORS = listOf(
+        Color.Transparent,
+        Color(0x33FFF8D2),
+        Color.Transparent
+    )
+
+    private val METALLIC_PULSE_COLOR = Color(0xFFFFF8CC)
+    private val CENTER_TILE_DASH_EFFECT = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+    private val CENTER_TILE_BORDER_COLOR = Color(0xCCFFF2B3)
 
     fun DrawScope.drawWovenTile(
         snapshot: WovenSnapshot,
@@ -47,126 +285,47 @@ object WovenClothRenderer {
         alpha: Float = 1f
     ) {
         val n = snapshot.gridSize
-        if (n <= 0 || tileSize <= 0f) return
-        val cellSize = tileSize / n
+        if (n <= 0 || tileSize <= 0f || alpha <= 0f) return
 
-        for (r in 0 until n) {
-            val row = snapshot.cells.getOrNull(r) ?: continue
-            for (c in 0 until n) {
-                val srcC = if (mirrorX) n - 1 - c else c
-                val cell = row.getOrNull(srcC) ?: continue
-                val cx = topLeft.x + c * cellSize
-                val cy = topLeft.y + r * cellSize
-                drawWovenCell(
-                    cell = cell,
-                    topLeft = Offset(cx, cy),
-                    cellSize = cellSize,
-                    shimmerPhase = shimmerPhase,
-                    alpha = alpha
-                )
-            }
-        }
-    }
+        val cached = WovenTileCache.getOrCreate(
+            snapshot = snapshot,
+            mirrorX = mirrorX,
+            tileSizePx = tileSize,
+            density = this
+        )
 
-    private fun DrawScope.drawWovenCell(
-        cell: WovenCell,
-        topLeft: Offset,
-        cellSize: Float,
-        shimmerPhase: Float,
-        alpha: Float
-    ) {
-        val overlap = 0.6f
-        val drawSize = Size(cellSize + overlap, cellSize + overlap)
+        val dstLeft = floor(topLeft.x).toInt()
+        val dstTop = floor(topLeft.y).toInt()
+        val dstRight = ceil(topLeft.x + tileSize).toInt()
+        val dstBottom = ceil(topLeft.y + tileSize).toInt()
 
-        if (cell.underWeft != null) {
-            // Interlaced crossing cell: horizontal weft underneath, vertical warp woven over top!
-            val weft = cell.underWeft
-            val warp = cell.primary
-            drawRect(
-                color = weft.shadowColor().copy(alpha = alpha),
-                topLeft = topLeft,
-                size = drawSize
-            )
-            // Horizontal weft band
-            val bandPad = cellSize * 0.14f
-            val bandThick = cellSize - bandPad * 2f
-            drawRect(
-                color = weft.baseColor().copy(alpha = alpha),
-                topLeft = Offset(topLeft.x, topLeft.y + bandPad),
-                size = Size(cellSize + overlap, bandThick)
-            )
-            // Subtle shadow cast by vertical warp onto horizontal weft
-            val shadowPad = 1.dp.toPx()
-            drawRect(
-                color = Color.Black.copy(alpha = 0.32f * alpha),
-                topLeft = Offset(topLeft.x + bandPad - shadowPad, topLeft.y + bandPad),
-                size = Size(bandThick + shadowPad * 2f, bandThick)
-            )
-            // Vertical warp band passing over top
-            drawRect(
-                color = warp.baseColor().copy(alpha = alpha),
-                topLeft = Offset(topLeft.x + bandPad, topLeft.y),
-                size = Size(bandThick, cellSize + overlap)
-            )
-            drawMicroWeaveOverlay(
-                topLeft = topLeft,
-                cellSize = cellSize,
-                isMetallic = warp.isMetallic || weft.isMetallic,
-                shimmerPhase = shimmerPhase,
-                alpha = alpha
-            )
-        } else {
-            val silk = cell.primary
-            drawRect(
-                color = silk.baseColor().copy(alpha = alpha),
-                topLeft = topLeft,
-                size = drawSize
-            )
-            drawMicroWeaveOverlay(
-                topLeft = topLeft,
-                cellSize = cellSize,
-                isMetallic = silk.isMetallic,
-                shimmerPhase = shimmerPhase,
-                alpha = alpha
-            )
-        }
-    }
+        drawImage(
+            image = cached.bitmap,
+            dstOffset = IntOffset(dstLeft, dstTop),
+            dstSize = IntSize(
+                width = (dstRight - dstLeft).coerceAtLeast(1),
+                height = (dstBottom - dstTop).coerceAtLeast(1)
+            ),
+            alpha = alpha,
+            filterQuality = FilterQuality.Medium
+        )
 
-    private fun DrawScope.drawMicroWeaveOverlay(
-        topLeft: Offset,
-        cellSize: Float,
-        isMetallic: Boolean,
-        shimmerPhase: Float,
-        alpha: Float
-    ) {
-        // Fine 4x4 alternating plain-weave warp/weft micro-stitches
-        val steps = if (cellSize >= 14f) 4 else 2
-        val sub = cellSize / steps
-        val hiAlpha = (if (isMetallic) 0.30f else 0.13f) * alpha
-        val loAlpha = 0.20f * alpha
-
-        for (sy in 0 until steps) {
-            for (sx in 0 until steps) {
-                val over = (sx + sy) % 2 == 0
+        val rows = cached.metallicRows
+        if (rows.isNotEmpty()) {
+            val cols = cached.metallicCols
+            val cellSize = tileSize / n
+            val metallicSize = Size(cellSize + 0.5f, cellSize + 0.5f)
+            val phaseAngle = shimmerPhase * 2.0 * PI
+            for (i in rows.indices) {
+                val cx = topLeft.x + cols[i] * cellSize
+                val cy = topLeft.y + rows[i] * cellSize
+                val pulse = ((sin(phaseAngle + (cx + cy) * 0.025) + 1.0) * 0.5).toFloat()
                 drawRect(
-                    color = if (over) {
-                        Color(0xFFFFFAE6).copy(alpha = hiAlpha)
-                    } else {
-                        Color.Black.copy(alpha = loAlpha)
-                    },
-                    topLeft = Offset(topLeft.x + sx * sub, topLeft.y + sy * sub),
-                    size = Size(sub + 0.3f, sub + 0.3f)
+                    color = METALLIC_PULSE_COLOR.copy(alpha = (0.10f + pulse * 0.22f) * alpha),
+                    topLeft = Offset(cx, cy),
+                    size = metallicSize
                 )
             }
-        }
-
-        if (isMetallic) {
-            val pulse = ((sin(shimmerPhase * 2f * PI + (topLeft.x + topLeft.y) * 0.025) + 1.0) * 0.5).toFloat()
-            drawRect(
-                color = Color(0xFFFFF8CC).copy(alpha = (0.10f + pulse * 0.22f) * alpha),
-                topLeft = topLeft,
-                size = Size(cellSize + 0.5f, cellSize + 0.5f)
-            )
         }
     }
 
@@ -175,7 +334,9 @@ object WovenClothRenderer {
         bandRect: Rect,
         shimmerPhase: Float,
         highlightCenterTile: Boolean = false,
-        drawSelvedgePiping: Boolean = true
+        drawSelvedgePiping: Boolean = true,
+        cachedZariBrush: Brush? = null,
+        cachedHighlightStroke: Stroke? = null
     ) {
         val tileSize = bandRect.height
         if (tileSize <= 0f || bandRect.width <= 0f) return
@@ -185,14 +346,8 @@ object WovenClothRenderer {
 
         if (drawSelvedgePiping) {
             val pipingH = (tileSize * 0.07f).coerceIn(2.5.dp.toPx(), 5.5.dp.toPx())
-            val zariBrush = Brush.horizontalGradient(
-                colors = listOf(
-                    SilkColor.Z.shadowColor(),
-                    SilkColor.Z.highlightColor(),
-                    SilkColor.Z.baseColor(),
-                    SilkColor.Z.highlightColor(),
-                    SilkColor.Z.shadowColor()
-                ),
+            val zariBrush = cachedZariBrush ?: Brush.horizontalGradient(
+                colors = ZARI_PIPING_COLORS,
                 startX = bandRect.left,
                 endX = bandRect.right
             )
@@ -232,11 +387,7 @@ object WovenClothRenderer {
             val sweepX = bandRect.left - 90f + shimmerPhase * sweepSpan
             drawRect(
                 brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0x33FFF8D2),
-                        Color.Transparent
-                    ),
+                    colors = SHIMMER_SWEEP_COLORS,
                     start = Offset(sweepX - 55f, bandRect.top),
                     end = Offset(sweepX + 55f, bandRect.bottom)
                 ),
@@ -246,17 +397,44 @@ object WovenClothRenderer {
         }
 
         if (highlightCenterTile) {
+            val stroke = cachedHighlightStroke ?: Stroke(
+                width = 1.5.dp.toPx(),
+                pathEffect = CENTER_TILE_DASH_EFFECT
+            )
             drawRect(
-                color = Color(0xCCFFF2B3),
+                color = CENTER_TILE_BORDER_COLOR,
                 topLeft = Offset(centerX + 0.75f, bandRect.top + 0.75f),
                 size = Size(tileSize - 1.5f, tileSize - 1.5f),
-                style = Stroke(
-                    width = 1.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
-                )
+                style = stroke
             )
         }
     }
+
+    internal fun createCenterHighlightStroke(strokeWidthPx: Float): Stroke = Stroke(
+        width = strokeWidthPx,
+        pathEffect = CENTER_TILE_DASH_EFFECT
+    )
+}
+
+@Composable
+fun rememberShimmerPhaseState(
+    enabled: Boolean = true,
+    durationMillis: Int = 4800,
+    label: String = "zariShimmer"
+): State<Float> {
+    if (!enabled) {
+        return remember { mutableFloatStateOf(0f) }
+    }
+    val infiniteTransition = rememberInfiniteTransition(label = label)
+    return infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = durationMillis, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "${label}Phase"
+    )
 }
 
 @Composable
@@ -264,111 +442,142 @@ fun WovenBorderStrip(
     snapshot: WovenSnapshot,
     modifier: Modifier = Modifier,
     highlightCenterTile: Boolean = false,
-    drawSelvedgePiping: Boolean = true
+    drawSelvedgePiping: Boolean = true,
+    shimmerPhaseProvider: (() -> Float)? = null
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "zariShimmer")
-    val shimmerPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerPhase"
-    )
-
-    Canvas(modifier = modifier) {
-        val pipingPad = if (drawSelvedgePiping) {
-            (size.height * 0.08f).coerceIn(3.dp.toPx(), 6.dp.toPx())
-        } else 0f
-        val rect = Rect(
-            left = 0f,
-            top = pipingPad,
-            right = size.width,
-            bottom = size.height - pipingPad
-        )
-        with(WovenClothRenderer) {
-            drawRepeatingBorderBand(
-                snapshot = snapshot,
-                bandRect = rect,
-                shimmerPhase = shimmerPhase,
-                highlightCenterTile = highlightCenterTile,
-                drawSelvedgePiping = drawSelvedgePiping
-            )
-        }
+    val ownedPhaseState = if (shimmerPhaseProvider == null) {
+        rememberShimmerPhaseState(enabled = true, durationMillis = 4800, label = "zariShimmer")
+    } else {
+        null
     }
+    val phaseProvider = remember(shimmerPhaseProvider, ownedPhaseState) {
+        shimmerPhaseProvider ?: { ownedPhaseState!!.value }
+    }
+
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val pipingPad = if (drawSelvedgePiping) {
+                (size.height * 0.08f).coerceIn(3.dp.toPx(), 6.dp.toPx())
+            } else {
+                0f
+            }
+            val rect = Rect(
+                left = 0f,
+                top = pipingPad,
+                right = size.width,
+                bottom = size.height - pipingPad
+            )
+            val zariBrush = if (drawSelvedgePiping && size.width > 0f) {
+                Brush.horizontalGradient(
+                    colors = WovenClothRenderer.ZARI_PIPING_COLORS,
+                    startX = rect.left,
+                    endX = rect.right
+                )
+            } else {
+                null
+            }
+            val highlightStroke = if (highlightCenterTile) {
+                WovenClothRenderer.createCenterHighlightStroke(1.5.dp.toPx())
+            } else {
+                null
+            }
+
+            onDrawBehind {
+                val shimmerPhase = phaseProvider()
+                with(WovenClothRenderer) {
+                    drawRepeatingBorderBand(
+                        snapshot = snapshot,
+                        bandRect = rect,
+                        shimmerPhase = shimmerPhase,
+                        highlightCenterTile = highlightCenterTile,
+                        drawSelvedgePiping = drawSelvedgePiping,
+                        cachedZariBrush = zariBrush,
+                        cachedHighlightStroke = highlightStroke
+                    )
+                }
+            }
+        }
+    )
 }
+
+private val KHADI_LINE_COLOR = Color(0x1F5E4B3C)
 
 @Composable
 fun StackedSareePreview(
     bands: List<WovenSnapshot?>,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    shimmerPhaseProvider: (() -> Float)? = null
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "sareeShimmer")
-    val shimmerPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "sareeShimmerPhase"
-    )
+    val hasAnyWoven = remember(bands) { bands.any { it != null } }
+    val ownedPhaseState = if (shimmerPhaseProvider == null) {
+        rememberShimmerPhaseState(enabled = hasAnyWoven, durationMillis = 5600, label = "sareeShimmer")
+    } else {
+        null
+    }
+    val phaseProvider = remember(shimmerPhaseProvider, ownedPhaseState) {
+        shimmerPhaseProvider ?: { ownedPhaseState!!.value }
+    }
 
-    Canvas(modifier = modifier) {
-        val count = bands.size.coerceAtLeast(1)
-        val zariDividerH = if (compact) 2.dp.toPx() else 3.5.dp.toPx()
-        val totalDividers = (count + 1) * zariDividerH
-        val bandH = ((size.height - totalDividers) / count).coerceAtLeast(8f)
-
-        val zariBrush = Brush.horizontalGradient(
-            colors = listOf(
-                SilkColor.Z.shadowColor(),
-                SilkColor.Z.highlightColor(),
-                SilkColor.Z.baseColor(),
-                SilkColor.Z.highlightColor(),
-                SilkColor.Z.shadowColor()
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val count = bands.size.coerceAtLeast(1)
+            val zariDividerH = if (compact) 2.dp.toPx() else 3.5.dp.toPx()
+            val totalDividers = (count + 1) * zariDividerH
+            val bandH = ((size.height - totalDividers) / count).coerceAtLeast(8f)
+            val zariBrush = Brush.horizontalGradient(
+                colors = WovenClothRenderer.ZARI_PIPING_COLORS,
+                startX = 0f,
+                endX = size.width
             )
-        )
+            val bandRects = Array(count) { idx ->
+                val top = zariDividerH + idx * (bandH + zariDividerH)
+                Rect(0f, top, size.width, top + bandH)
+            }
+            val dividerSize = Size(size.width, zariDividerH)
+            val bandSize = Size(size.width, bandH)
 
-        var y = 0f
-        drawRect(brush = zariBrush, topLeft = Offset(0f, y), size = Size(size.width, zariDividerH))
-        y += zariDividerH
+            onDrawBehind {
+                // Avoid reading shimmer state at all when no bands are woven yet
+                val shimmerPhase = if (hasAnyWoven) phaseProvider() else 0f
 
-        for (i in 0 until count) {
-            val snap = bands[i]
-            val bandRect = Rect(0f, y, size.width, y + bandH)
-            if (snap != null) {
-                with(WovenClothRenderer) {
-                    drawRepeatingBorderBand(
-                        snapshot = snap,
-                        bandRect = bandRect,
-                        shimmerPhase = (shimmerPhase + i * 0.14f) % 1f,
-                        highlightCenterTile = false,
-                        drawSelvedgePiping = false
-                    )
-                }
-            } else {
-                // Calm unbleached khadi placeholder waiting to be woven
-                drawRect(
-                    color = KorvaiColors.KhadiPlaceholder,
-                    topLeft = Offset(0f, y),
-                    size = Size(size.width, bandH)
-                )
-                val lineColor = Color(0x1F5E4B3C)
-                val step = (bandH / 4f).coerceAtLeast(4f)
-                var ly = y + step
-                while (ly < y + bandH - 1f) {
-                    drawLine(lineColor, Offset(0f, ly), Offset(size.width, ly), strokeWidth = 1f)
-                    ly += step
+                var y = 0f
+                drawRect(brush = zariBrush, topLeft = Offset(0f, y), size = dividerSize)
+                y += zariDividerH
+
+                for (i in 0 until count) {
+                    val snap = bands.getOrNull(i)
+                    if (snap != null) {
+                        with(WovenClothRenderer) {
+                            drawRepeatingBorderBand(
+                                snapshot = snap,
+                                bandRect = bandRects[i],
+                                shimmerPhase = (shimmerPhase + i * 0.14f) % 1f,
+                                highlightCenterTile = false,
+                                drawSelvedgePiping = false
+                            )
+                        }
+                    } else {
+                        // Calm unbleached khadi placeholder waiting to be woven
+                        drawRect(
+                            color = KorvaiColors.KhadiPlaceholder,
+                            topLeft = Offset(0f, y),
+                            size = bandSize
+                        )
+                        val step = (bandH / 4f).coerceAtLeast(4f)
+                        var ly = y + step
+                        while (ly < y + bandH - 1f) {
+                            drawLine(KHADI_LINE_COLOR, Offset(0f, ly), Offset(size.width, ly), strokeWidth = 1f)
+                            ly += step
+                        }
+                    }
+                    y += bandH
+                    drawRect(brush = zariBrush, topLeft = Offset(0f, y), size = dividerSize)
+                    y += zariDividerH
                 }
             }
-            y += bandH
-            drawRect(brush = zariBrush, topLeft = Offset(0f, y), size = Size(size.width, zariDividerH))
-            y += zariDividerH
         }
-    }
+    )
 }
 
 @Preview(showBackground = true)

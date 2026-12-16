@@ -1,5 +1,6 @@
 package com.korvailoom.app.domain.model
 
+import androidx.compose.runtime.Immutable
 import kotlin.math.abs
 
 enum class Axis {
@@ -7,6 +8,7 @@ enum class Axis {
     VERTICAL
 }
 
+@Immutable
 data class GridCell(val row: Int, val col: Int) {
     fun isOrthogonallyAdjacentTo(other: GridCell): Boolean {
         return abs(row - other.row) + abs(col - other.col) == 1

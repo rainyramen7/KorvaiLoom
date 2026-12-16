@@ -64,4 +64,16 @@ class HintEngineTest {
         assertNull(hintedColor4)
         assertEquals(afterThird, afterSolved)
     }
+
+    @Test
+    fun test_hint_engine_skips_reversed_canonical_path() {
+        val level = simple3x3Level()
+        val reversedC = level.canonicalSolution[SilkColor.C]!!.reversed()
+        val state = KorvaiLoomEngine.initialState(level).copy(
+            paths = level.endpoints.keys.associateWith { color ->
+                if (color == SilkColor.C) reversedC else emptyList()
+            }
+        )
+        assertEquals(SilkColor.Z, HintEngine.nextHintColor(state))
+    }
 }

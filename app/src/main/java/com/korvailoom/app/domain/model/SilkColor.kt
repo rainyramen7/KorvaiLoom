@@ -53,6 +53,14 @@ enum class SilkColor(
     );
 
     companion object {
-        fun fromCode(code: Char): SilkColor? = entries.firstOrNull { it.code == code }
+        fun fromCode(code: Char): SilkColor? = when (code) {
+            'C' -> C
+            'P' -> P
+            'T' -> T
+            'Z' -> Z
+            'K' -> K
+            'I' -> I
+            else -> null
+        }
     }
 }

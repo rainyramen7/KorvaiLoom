@@ -76,8 +76,13 @@ fun LoomScreen(
     val level = uiState.loomState.level
     val haptics = LocalHapticFeedback.current
 
-    val completedShuttles = level.endpoints.keys.count { color ->
-        KorvaiLoomEngine.isPathComplete(level, color, uiState.loomState.paths[color].orEmpty())
+    val completedShuttles = remember(level.id, uiState.loomState.paths) {
+        level.endpoints.keys.count { color ->
+            KorvaiLoomEngine.isPathComplete(level, color, uiState.loomState.paths[color].orEmpty())
+        }
+    }
+    val hasAnyPath = remember(uiState.loomState.paths) {
+        uiState.loomState.paths.values.any { it.isNotEmpty() }
     }
     var lastCompletedCount by remember(level.id) { mutableIntStateOf(0) }
 
@@ -259,7 +264,7 @@ fun LoomScreen(
                             )
                             LoomActionPill(
                                 label = "Reset",
-                                enabled = uiState.loomState.paths.values.any { it.isNotEmpty() },
+                                enabled = hasAnyPath,
                                 onClick = onReset
                             )
                         }

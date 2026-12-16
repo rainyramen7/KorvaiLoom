@@ -10,6 +10,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.korvailoom.app.data.ProgressRepository
@@ -38,7 +39,8 @@ class MainActivity : ComponentActivity() {
         val repository = ProgressRepository.create(applicationContext)
         setContent {
             KorvaiTheme {
-                val vm: KorvaiViewModel = viewModel(factory = KorvaiViewModel.Factory(repository))
+                val factory = remember(repository) { KorvaiViewModel.Factory(repository) }
+                val vm: KorvaiViewModel = viewModel(factory = factory)
                 KorvaiApp(vm)
             }
         }
@@ -47,13 +49,17 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun KorvaiApp(viewModel: KorvaiViewModel) {
-    val progress by viewModel.progress.collectAsStateWithLifecycle()
     val route by viewModel.currentRoute.collectAsStateWithLifecycle()
-    val loomUi by viewModel.loomUi.collectAsStateWithLifecycle()
 
-    BackHandler(enabled = route !is KorvaiRoute.Home) {
-        viewModel.navigateBack()
+    val onNavigateBack = remember(viewModel) { { viewModel.navigateBack(); Unit } }
+    val onOpenLevel = remember(viewModel) { { levelId: String -> viewModel.openLevel(levelId) } }
+    val onOpenSaree = remember(viewModel) { { sareeId: String -> viewModel.openSaree(sareeId) } }
+    val onOpenPattuPetti = remember(viewModel) { { viewModel.openPattuPetti() } }
+    val onViewCompletedSaree = remember(viewModel) {
+        { sareeId: String -> viewModel.openSaree(sareeId, startInFullSaree = true) }
     }
+
+    BackHandler(enabled = route !is KorvaiRoute.Home, onBack = onNavigateBack)
 
     Crossfade(
         targetState = route,
@@ -62,32 +68,38 @@ private fun KorvaiApp(viewModel: KorvaiViewModel) {
     ) { targetRoute ->
         when (targetRoute) {
             is KorvaiRoute.Home -> {
+                val progress by viewModel.progress.collectAsStateWithLifecycle()
                 HomeScreen(
                     progress = progress,
-                    onContinueWeaving = { levelId -> viewModel.openLevel(levelId) },
-                    onOpenSaree = { sareeId -> viewModel.openSaree(sareeId) },
-                    onOpenPattuPetti = { viewModel.openPattuPetti() }
+                    onContinueWeaving = onOpenLevel,
+                    onOpenSaree = onOpenSaree,
+                    onOpenPattuPetti = onOpenPattuPetti
                 )
             }
             is KorvaiRoute.SareeDetail -> {
-                val saree = PuzzleCatalog.getSaree(targetRoute.sareeId) ?: PuzzleCatalog.sarees.first()
+                val progress by viewModel.progress.collectAsStateWithLifecycle()
+                val saree = remember(targetRoute.sareeId) {
+                    PuzzleCatalog.getSaree(targetRoute.sareeId) ?: PuzzleCatalog.sarees.first()
+                }
                 SareeDetailScreen(
                     saree = saree,
                     progress = progress,
                     startInFullSaree = targetRoute.startInFullSaree,
-                    onBack = { viewModel.navigateBack() },
-                    onOpenLevel = { levelId -> viewModel.openLevel(levelId) },
-                    onOpenPattuPetti = { viewModel.openPattuPetti() },
-                    onOpenNextSaree = { nextSareeId -> viewModel.openSaree(nextSareeId) }
+                    onBack = onNavigateBack,
+                    onOpenLevel = onOpenLevel,
+                    onOpenPattuPetti = onOpenPattuPetti,
+                    onOpenNextSaree = onOpenSaree
                 )
             }
             is KorvaiRoute.Loom -> {
-                val activeLoom = loomUi
-                if (activeLoom != null) {
+                val activeLoom by viewModel.loomUi.collectAsStateWithLifecycle()
+                val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
+                val loom = activeLoom
+                if (loom != null) {
                     LoomScreen(
-                        uiState = activeLoom,
-                        hapticsEnabled = progress.hapticsEnabled,
-                        onBack = { viewModel.navigateBack() },
+                        uiState = loom,
+                        hapticsEnabled = hapticsEnabled,
+                        onBack = onNavigateBack,
                         onBeginDrag = viewModel::onBeginDrag,
                         onStepDrag = viewModel::onStepDrag,
                         onEndDrag = viewModel::onEndDrag,
@@ -98,19 +110,18 @@ private fun KorvaiApp(viewModel: KorvaiViewModel) {
                         onReset = viewModel::onReset,
                         onToggleHaptics = viewModel::onToggleHaptics,
                         onWeaveAgain = viewModel::onWeaveAgain,
-                        onNextBand = { nextId -> viewModel.openLevel(nextId) },
-                        onViewCompletedSaree = { sareeId ->
-                            viewModel.openSaree(sareeId, startInFullSaree = true)
-                        }
+                        onNextBand = onOpenLevel,
+                        onViewCompletedSaree = onViewCompletedSaree
                     )
                 }
             }
             is KorvaiRoute.PattuPetti -> {
+                val progress by viewModel.progress.collectAsStateWithLifecycle()
                 PattuPettiScreen(
                     progress = progress,
-                    onBack = { viewModel.navigateBack() },
-                    onOpenLevel = { levelId -> viewModel.openLevel(levelId) },
-                    onOpenSaree = { sareeId -> viewModel.openSaree(sareeId) }
+                    onBack = onNavigateBack,
+                    onOpenLevel = onOpenLevel,
+                    onOpenSaree = onOpenSaree
                 )
             }
         }

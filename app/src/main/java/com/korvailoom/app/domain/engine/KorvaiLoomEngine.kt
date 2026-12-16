@@ -30,19 +30,37 @@ object KorvaiLoomEngine {
             )
         }
 
-        val occupants = state.paths.entries.filter { (_, path) -> cell in path }
-        if (occupants.isEmpty()) {
-            return state.copy(activeColor = null, pendingCrossingCell = null)
+        var firstColor: SilkColor? = null
+        var firstPath: List<GridCell>? = null
+        var firstIdx = -1
+        var occupantCount = 0
+        for ((color, path) in state.paths) {
+            val idx = path.indexOf(cell)
+            if (idx != -1) {
+                occupantCount++
+                if (firstColor == null) {
+                    firstColor = color
+                    firstPath = path
+                    firstIdx = idx
+                }
+            }
+        }
+        if (occupantCount == 0) {
+            return if (state.activeColor == null && state.pendingCrossingCell == null) {
+                state
+            } else {
+                state.copy(activeColor = null, pendingCrossingCell = null)
+            }
         }
 
-        if (cell in level.crossings && occupants.size >= 2) {
+        if (cell in level.crossings && occupantCount >= 2) {
             return state.copy(activeColor = null, pendingCrossingCell = cell)
         }
 
-        val (color, path) = occupants.first()
-        val idx = path.indexOf(cell)
+        val color = firstColor!!
+        val path = firstPath!!
         val updated = state.paths.toMutableMap()
-        updated[color] = path.subList(0, idx + 1).toList()
+        updated[color] = path.subList(0, firstIdx + 1).toList()
         return state.copy(
             paths = updated,
             activeColor = color,
@@ -107,18 +125,18 @@ object KorvaiLoomEngine {
 
         // Cut conflicting paths on other colors (preserving perpendicular threads at crossings)
         val updated = state.paths.toMutableMap()
-        val isCrossing = nextCell in level.crossings
+        val isCrossing = level.crossings.isNotEmpty() && nextCell in level.crossings
         for ((otherColor, otherPath) in state.paths) {
-            if (otherColor == color) continue
+            if (otherColor == color || otherPath.isEmpty()) continue
             val cutIdx = otherPath.indexOf(nextCell)
             if (cutIdx != -1) {
                 if (isCrossing) {
                     val otherAxis = axisAtIndex(otherPath, cutIdx)
                     if (otherAxis == null || otherAxis == stepAxis) {
-                        updated[otherColor] = otherPath.subList(0, cutIdx).toList()
+                        updated[otherColor] = if (cutIdx == 0) emptyList() else otherPath.subList(0, cutIdx).toList()
                     }
                 } else {
-                    updated[otherColor] = otherPath.subList(0, cutIdx).toList()
+                    updated[otherColor] = if (cutIdx == 0) emptyList() else otherPath.subList(0, cutIdx).toList()
                 }
             }
         }
@@ -169,82 +187,149 @@ object KorvaiLoomEngine {
             (first == pair.second && last == pair.first)
     }
 
+    private const val BIT_NORMAL = 1
+    private const val BIT_CROSSING_HORIZ = 2
+    private const val BIT_CROSSING_VERT = 4
+
     fun isSolved(state: LoomState): Boolean {
         val level = state.level
         if (state.paths.size != level.endpoints.size) return false
 
-        val normalOwners = mutableMapOf<GridCell, SilkColor>()
-        val crossingHoriz = mutableMapOf<GridCell, SilkColor>()
-        val crossingVert = mutableMapOf<GridCell, SilkColor>()
+        val n = level.gridSize
+        val crossings = level.crossings
+        val gridArea = n * n
 
+        // Zero-allocation fast-fail: verify all endpoints connected and exact cell count covered
+        var totalCells = 0
         for ((color, _) in level.endpoints) {
             val path = state.paths[color] ?: return false
             if (!isPathComplete(level, color, path)) return false
-            val seenInPath = mutableSetOf<GridCell>()
+            totalCells += path.size
+        }
+        if (totalCells != gridArea + crossings.size) return false
 
+        val cellMask = IntArray(gridArea)
+        val seenStamp = IntArray(gridArea)
+        val hasCrossings = crossings.isNotEmpty()
+        var stamp = 0
+        var normalCount = 0
+        var crossingHorizCount = 0
+        var crossingVertCount = 0
+
+        for ((color, _) in level.endpoints) {
+            stamp++
+            val path = state.paths[color] ?: return false
             for (i in path.indices) {
                 val cell = path[i]
                 if (!isInBounds(level, cell)) return false
-                if (!seenInPath.add(cell)) return false
+                val flatIdx = cell.row * n + cell.col
+                if (seenStamp[flatIdx] == stamp) return false
+                seenStamp[flatIdx] = stamp
                 if (i > 0 && !path[i - 1].isOrthogonallyAdjacentTo(cell)) return false
 
-                if (cell in level.crossings) {
+                if (hasCrossings && cell in crossings) {
                     if (i == 0 || i == path.lastIndex) return false
                     val inAxis = path[i - 1].axisTo(cell) ?: return false
                     val outAxis = cell.axisTo(path[i + 1]) ?: return false
                     if (inAxis != outAxis) return false
                     if (inAxis == Axis.HORIZONTAL) {
-                        if (crossingHoriz.put(cell, color) != null) return false
+                        if ((cellMask[flatIdx] and BIT_CROSSING_HORIZ) != 0) return false
+                        cellMask[flatIdx] = cellMask[flatIdx] or BIT_CROSSING_HORIZ
+                        crossingHorizCount++
                     } else {
-                        if (crossingVert.put(cell, color) != null) return false
+                        if ((cellMask[flatIdx] and BIT_CROSSING_VERT) != 0) return false
+                        cellMask[flatIdx] = cellMask[flatIdx] or BIT_CROSSING_VERT
+                        crossingVertCount++
                     }
                 } else {
-                    if (normalOwners.put(cell, color) != null) return false
+                    if ((cellMask[flatIdx] and BIT_NORMAL) != 0) return false
+                    cellMask[flatIdx] = cellMask[flatIdx] or BIT_NORMAL
+                    normalCount++
                 }
             }
         }
 
-        val expectedNormalCount = level.gridSize * level.gridSize - level.crossings.size
-        if (normalOwners.size != expectedNormalCount) return false
-        if (crossingHoriz.size != level.crossings.size) return false
-        if (crossingVert.size != level.crossings.size) return false
-
-        return true
+        val expectedNormalCount = gridArea - crossings.size
+        return normalCount == expectedNormalCount &&
+            crossingHorizCount == crossings.size &&
+            crossingVertCount == crossings.size
     }
 
     fun buildWovenSnapshot(state: LoomState): WovenSnapshot? {
-        if (!isSolved(state)) return null
         val level = state.level
+        if (state.paths.size != level.endpoints.size) return null
+
         val n = level.gridSize
+        val crossings = level.crossings
+        val gridArea = n * n
 
-        val normalOwners = mutableMapOf<GridCell, SilkColor>()
-        val crossingHoriz = mutableMapOf<GridCell, SilkColor>()
-        val crossingVert = mutableMapOf<GridCell, SilkColor>()
+        var totalCells = 0
+        for ((color, _) in level.endpoints) {
+            val path = state.paths[color] ?: return null
+            if (!isPathComplete(level, color, path)) return null
+            totalCells += path.size
+        }
+        if (totalCells != gridArea + crossings.size) return null
 
-        for ((color, path) in state.paths) {
+        val hasCrossings = crossings.isNotEmpty()
+        val cellMask = IntArray(gridArea)
+        val seenStamp = IntArray(gridArea)
+        val primaryOwners = arrayOfNulls<SilkColor>(gridArea)
+        val underWefts = if (hasCrossings) arrayOfNulls<SilkColor>(gridArea) else null
+        var stamp = 0
+        var normalCount = 0
+        var crossingHorizCount = 0
+        var crossingVertCount = 0
+
+        for ((color, _) in level.endpoints) {
+            stamp++
+            val path = state.paths[color] ?: return null
             for (i in path.indices) {
                 val cell = path[i]
-                if (cell in level.crossings) {
-                    val axis = path[i - 1].axisTo(cell)
-                    if (axis == Axis.HORIZONTAL) crossingHoriz[cell] = color
-                    else crossingVert[cell] = color
+                if (!isInBounds(level, cell)) return null
+                val flatIdx = cell.row * n + cell.col
+                if (seenStamp[flatIdx] == stamp) return null
+                seenStamp[flatIdx] = stamp
+                if (i > 0 && !path[i - 1].isOrthogonallyAdjacentTo(cell)) return null
+
+                if (hasCrossings && cell in crossings) {
+                    if (i == 0 || i == path.lastIndex) return null
+                    val inAxis = path[i - 1].axisTo(cell) ?: return null
+                    val outAxis = cell.axisTo(path[i + 1]) ?: return null
+                    if (inAxis != outAxis) return null
+                    if (inAxis == Axis.HORIZONTAL) {
+                        if ((cellMask[flatIdx] and BIT_CROSSING_HORIZ) != 0) return null
+                        cellMask[flatIdx] = cellMask[flatIdx] or BIT_CROSSING_HORIZ
+                        underWefts!![flatIdx] = color
+                        crossingHorizCount++
+                    } else {
+                        if ((cellMask[flatIdx] and BIT_CROSSING_VERT) != 0) return null
+                        cellMask[flatIdx] = cellMask[flatIdx] or BIT_CROSSING_VERT
+                        primaryOwners[flatIdx] = color
+                        crossingVertCount++
+                    }
                 } else {
-                    normalOwners[cell] = color
+                    if ((cellMask[flatIdx] and BIT_NORMAL) != 0) return null
+                    cellMask[flatIdx] = cellMask[flatIdx] or BIT_NORMAL
+                    primaryOwners[flatIdx] = color
+                    normalCount++
                 }
             }
         }
 
+        if (normalCount != gridArea - crossings.size ||
+            crossingHorizCount != crossings.size ||
+            crossingVertCount != crossings.size
+        ) {
+            return null
+        }
+
         val cells = List(n) { r ->
+            val rowBase = r * n
             List(n) { c ->
-                val cell = GridCell(r, c)
-                if (cell in level.crossings) {
-                    val warp = crossingVert[cell] ?: return null
-                    val weft = crossingHoriz[cell] ?: return null
-                    WovenCell(primary = warp, underWeft = weft)
-                } else {
-                    val owner = normalOwners[cell] ?: return null
-                    WovenCell(primary = owner, underWeft = null)
-                }
+                val idx = rowBase + c
+                val primary = primaryOwners[idx] ?: return null
+                WovenCell(primary = primary, underWeft = underWefts?.get(idx))
             }
         }
 
@@ -266,8 +351,9 @@ object KorvaiLoomEngine {
     }
 
     private fun endpointColorAt(level: LoomLevel, cell: GridCell): SilkColor? {
-        return level.endpoints.entries.firstOrNull { (_, pair) ->
-            pair.first == cell || pair.second == cell
-        }?.key
+        for ((color, pair) in level.endpoints) {
+            if (pair.first == cell || pair.second == cell) return color
+        }
+        return null
     }
 }

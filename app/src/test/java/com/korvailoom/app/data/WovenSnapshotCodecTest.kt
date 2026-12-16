@@ -39,5 +39,8 @@ class WovenSnapshotCodecTest {
         assertNull(WovenSnapshotCodec.decode("2|0|C,X,T,Z")) // unknown dye code
         assertNull(WovenSnapshotCodec.decode("2|0|C/P/T,P,T,Z")) // extra slash
         assertNull(WovenSnapshotCodec.decode("2|0|C/X,P,T,Z")) // unknown underWeft
+        assertNull(WovenSnapshotCodec.decode("2|0|C,P,T,Z,")) // trailing comma
+        assertNull(WovenSnapshotCodec.decode("2|0|C,P,T,Z|extra")) // extra pipe
+        assertNull(WovenSnapshotCodec.decode("13|0|C")) // gridSize out of range
     }
 }

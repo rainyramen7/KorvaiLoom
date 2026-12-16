@@ -177,4 +177,20 @@ class KorvaiViewModelTest {
             vm.currentRoute.value
         )
     }
+
+    @Test
+    fun test_haptics_toggle_updates_haptics_state_flow() = runTest(testDispatcher) {
+        val dsScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+        val repo = createRepo(dsScope, "vm_haptics")
+        val vm = KorvaiViewModel(repo)
+        advanceUntilIdle()
+
+        assertTrue(vm.hapticsEnabled.value)
+        vm.onToggleHaptics()
+        advanceUntilIdle()
+        assertFalse(vm.hapticsEnabled.value)
+        vm.onToggleHaptics()
+        advanceUntilIdle()
+        assertTrue(vm.hapticsEnabled.value)
+    }
 }

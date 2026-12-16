@@ -1,5 +1,8 @@
 package com.korvailoom.app.ui.navigation
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 sealed interface KorvaiRoute {
     data object Home : KorvaiRoute
     data class SareeDetail(

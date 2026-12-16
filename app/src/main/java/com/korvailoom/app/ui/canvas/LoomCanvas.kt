@@ -2,15 +2,10 @@ package com.korvailoom.app.ui.canvas
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -19,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -32,13 +28,16 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
 import com.korvailoom.app.domain.engine.KorvaiLoomEngine
 import com.korvailoom.app.domain.model.Axis
 import com.korvailoom.app.domain.model.GridCell
+import com.korvailoom.app.domain.model.LoomLevel
 import com.korvailoom.app.domain.model.LoomState
 import com.korvailoom.app.domain.model.SilkColor
 import com.korvailoom.app.domain.model.WovenSnapshot
@@ -92,6 +91,366 @@ data class LoomGeometry(
     }
 }
 
+private val ROSEWOOD_FRAME_COLORS = listOf(
+    KorvaiColors.RosewoodLight,
+    KorvaiColors.RosewoodMid,
+    KorvaiColors.RosewoodDark
+)
+
+private val REED_GRADIENT_COLORS = listOf(
+    KorvaiColors.RosewoodDark,
+    KorvaiColors.RosewoodLight,
+    KorvaiColors.RosewoodMid,
+    KorvaiColors.RosewoodDark
+)
+
+private val TILING_SWEEP_COLORS = listOf(
+    Color.Transparent,
+    Color(0x36FFF8D2),
+    Color.Transparent
+)
+
+private val FRAME_SHADOW_COLOR = Color(0x302B140B)
+private val FRAME_BEVEL_COLOR = Color(0x38FFF1CC)
+private val FRAME_TICK_COLOR = Color(0x99F5EFE3)
+private val CROSSING_RECESS_COLOR = Color(0xFF311E14)
+private val CROSSING_BORDER_COLOR = Color(0x80D6A332)
+private val CROSSING_RAIL_COLOR = Color(0x45F0C75E)
+private val CROSSING_WARP_SHADOW_COLOR = Color(0x88000000)
+private val RIBBON_SHADOW_COLOR = Color(0x66000000)
+private val SHUTTLE_SHADOW_COLOR = Color(0x55000000)
+private val SHUTTLE_COMPLETE_RIM_COLOR = Color(0xFFFFF4BD)
+private val REED_HIGHLIGHT_COLOR = Color(0xAAFFF4C2)
+private val CENTER_BRACKET_COLOR = Color(0xFFFFF0A8)
+private val BRAID_DASH_INTERVALS = floatArrayOf(9f, 6f)
+private val CENTER_BRACKET_DASH_EFFECT = PathEffect.dashPathEffect(BRAID_DASH_INTERVALS)
+
+private class CachedEndpoint(
+    val color: SilkColor,
+    val center: Offset,
+    val shadowCenter: Offset,
+    val radialBrush: Brush
+)
+
+private class CachedCellFill(
+    val color: Color,
+    val topLeft: Offset
+)
+
+private class CachedSilkPath(
+    val color: SilkColor,
+    val path: Path
+)
+
+private class CachedCrossingWarp(
+    val color: SilkColor,
+    val path: Path,
+    val shadowStart: Offset,
+    val shadowEnd: Offset
+)
+
+private class LoomStaticDrawCache {
+    private var lastWidth = -1f
+    private var lastHeight = -1f
+    private var lastDensity = -1f
+
+    lateinit var geom: LoomGeometry
+    lateinit var loomRect: Rect
+    var cellSize: Float = 0f
+    var strokeWidth: Float = 0f
+    var outerLeft: Float = 0f
+    var outerTop: Float = 0f
+    var outerW: Float = 0f
+    var outerH: Float = 0f
+    var frameCorner: CornerRadius = CornerRadius.Zero
+    var frameShadowOffset: Offset = Offset.Zero
+    var frameOuterSize: Size = Size.Zero
+    var frameBevelTopLeft: Offset = Offset.Zero
+    var frameBevelSize: Size = Size.Zero
+    lateinit var bevelStroke: Stroke
+    var pinRadius: Float = 0f
+    lateinit var cornerPins: Array<Offset>
+    var tickLen: Float = 0f
+    var tickStrokeWidth: Float = 0f
+    var guideStrokeWidth: Float = 0f
+    lateinit var rosewoodBrush: Brush
+
+    var crossingPad: Float = 0f
+    var crossingInnerSize: Size = Size.Zero
+    var crossingCorner: CornerRadius = CornerRadius.Zero
+    lateinit var crossingStroke: Stroke
+    var crossingRailStrokeWidth: Float = 0f
+
+    lateinit var shadowStrokeRound: Stroke
+    lateinit var rimStrokeRound: Stroke
+    lateinit var bodyStrokeRound: Stroke
+    lateinit var shadowStrokeButt: Stroke
+    lateinit var rimStrokeButt: Stroke
+    lateinit var bodyStrokeButt: Stroke
+
+    var shuttleRadius: Float = 0f
+    var shuttlePulseBase: Float = 0f
+    var shuttlePulseAmp: Float = 0f
+    lateinit var shuttleStrokeComplete: Stroke
+    lateinit var shuttleStrokeIncomplete: Stroke
+    var endpoints: List<CachedEndpoint> = emptyList()
+
+    var reedLeft: Float = 0f
+    var reedW: Float = 0f
+    var reedH: Float = 0f
+    var reedCorner: CornerRadius = CornerRadius.Zero
+    var reedHighlightInset: Float = 0f
+    var reedHighlightStrokeWidth: Float = 0f
+    lateinit var reedBrushAtOrigin: Brush
+
+    var stripLeft: Float = 0f
+    var stripRight: Float = 0f
+    var stripWidth: Float = 0f
+    var endTileSize: Float = 0f
+    var extMinH: Float = 0f
+    var extMaxH: Float = 0f
+    var pipingMinH: Float = 0f
+    var pipingMaxH: Float = 0f
+    lateinit var zariPipingBrush: Brush
+    lateinit var bracketStroke: Stroke
+    var occupiedCellSize: Size = Size.Zero
+
+    fun ensure(level: LoomLevel, size: Size, density: Density): Boolean {
+        val d = density.density
+        if (lastWidth == size.width && lastHeight == size.height && lastDensity == d) {
+            return false
+        }
+        lastWidth = size.width
+        lastHeight = size.height
+        lastDensity = d
+
+        val g = LoomGeometry.compute(size.width, size.height, d)
+        geom = g
+        loomRect = g.loomRect
+        val n = level.gridSize
+        cellSize = loomRect.width / n
+        strokeWidth = cellSize * 0.42f
+
+        val frameThickness = g.frameThickness
+        outerLeft = loomRect.left - frameThickness
+        outerTop = loomRect.top - frameThickness
+        outerW = loomRect.width + frameThickness * 2f
+        outerH = loomRect.height + frameThickness * 2f
+        frameOuterSize = Size(outerW, outerH)
+        val cornerPx = with(density) { 14.dp.toPx() }
+        frameCorner = CornerRadius(cornerPx, cornerPx)
+        frameShadowOffset = Offset(
+            outerLeft + with(density) { 2.dp.toPx() },
+            outerTop + with(density) { 5.dp.toPx() }
+        )
+        val oneDp = with(density) { 1.dp.toPx() }
+        frameBevelTopLeft = Offset(outerLeft + oneDp, outerTop + oneDp)
+        frameBevelSize = Size(outerW - 2f * oneDp, outerH - 2f * oneDp)
+        bevelStroke = Stroke(width = oneDp)
+
+        rosewoodBrush = Brush.linearGradient(
+            colors = ROSEWOOD_FRAME_COLORS,
+            start = Offset(outerLeft, outerTop),
+            end = Offset(outerLeft + outerW, outerTop + outerH)
+        )
+
+        val inset = frameThickness * 0.48f
+        pinRadius = (frameThickness * 0.16f).coerceIn(
+            with(density) { 2.5.dp.toPx() },
+            with(density) { 4.2.dp.toPx() }
+        )
+        cornerPins = arrayOf(
+            Offset(outerLeft + inset, outerTop + inset),
+            Offset(outerLeft + outerW - inset, outerTop + inset),
+            Offset(outerLeft + inset, outerTop + outerH - inset),
+            Offset(outerLeft + outerW - inset, outerTop + outerH - inset)
+        )
+        tickLen = frameThickness * 0.34f
+        tickStrokeWidth = with(density) { 1.2.dp.toPx() }
+        guideStrokeWidth = oneDp
+
+        crossingPad = cellSize * 0.1f
+        crossingInnerSize = Size(cellSize - crossingPad * 2f, cellSize - crossingPad * 2f)
+        val crossingCornerPx = with(density) { 6.dp.toPx() }
+        crossingCorner = CornerRadius(crossingCornerPx, crossingCornerPx)
+        crossingStroke = Stroke(width = with(density) { 1.2.dp.toPx() })
+        crossingRailStrokeWidth = oneDp
+
+        shadowStrokeRound = Stroke(width = strokeWidth + 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        rimStrokeRound = Stroke(width = strokeWidth + 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        bodyStrokeRound = Stroke(width = strokeWidth * 0.84f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        shadowStrokeButt = Stroke(width = strokeWidth + 2f, cap = StrokeCap.Butt, join = StrokeJoin.Round)
+        rimStrokeButt = Stroke(width = strokeWidth + 2.5f, cap = StrokeCap.Butt, join = StrokeJoin.Round)
+        bodyStrokeButt = Stroke(width = strokeWidth * 0.84f, cap = StrokeCap.Butt, join = StrokeJoin.Round)
+
+        shuttleRadius = cellSize * 0.34f
+        shuttlePulseBase = with(density) { 3.dp.toPx() }
+        shuttlePulseAmp = with(density) { 2.5.dp.toPx() }
+        shuttleStrokeComplete = Stroke(width = with(density) { 2.dp.toPx() })
+        shuttleStrokeIncomplete = Stroke(width = with(density) { 1.4.dp.toPx() })
+
+        val builtEndpoints = ArrayList<CachedEndpoint>(level.endpoints.size * 2)
+        for ((color, pair) in level.endpoints) {
+            val colors = listOf(color.highlightColor(), color.baseColor(), color.shadowColor())
+            val c1 = cellCenter(loomRect, cellSize, pair.first)
+            builtEndpoints.add(
+                CachedEndpoint(
+                    color = color,
+                    center = c1,
+                    shadowCenter = Offset(c1.x, c1.y + 2f),
+                    radialBrush = Brush.radialGradient(
+                        colors = colors,
+                        center = Offset(c1.x - shuttleRadius * 0.25f, c1.y - shuttleRadius * 0.25f),
+                        radius = shuttleRadius * 1.3f
+                    )
+                )
+            )
+            val c2 = cellCenter(loomRect, cellSize, pair.second)
+            builtEndpoints.add(
+                CachedEndpoint(
+                    color = color,
+                    center = c2,
+                    shadowCenter = Offset(c2.x, c2.y + 2f),
+                    radialBrush = Brush.radialGradient(
+                        colors = colors,
+                        center = Offset(c2.x - shuttleRadius * 0.25f, c2.y - shuttleRadius * 0.25f),
+                        radius = shuttleRadius * 1.3f
+                    )
+                )
+            )
+        }
+        endpoints = builtEndpoints
+
+        reedH = g.reedHeight
+        reedLeft = loomRect.left - frameThickness * 1.15f
+        reedW = loomRect.width + frameThickness * 2.3f
+        val reedCornerPx = with(density) { 4.dp.toPx() }
+        reedCorner = CornerRadius(reedCornerPx, reedCornerPx)
+        reedHighlightInset = with(density) { 6.dp.toPx() }
+        reedHighlightStrokeWidth = with(density) { 1.5.dp.toPx() }
+        reedBrushAtOrigin = Brush.verticalGradient(
+            colors = REED_GRADIENT_COLORS,
+            startY = -reedH / 2f,
+            endY = reedH / 2f
+        )
+
+        val fourDp = with(density) { 4.dp.toPx() }
+        stripLeft = fourDp
+        stripRight = size.width - fourDp
+        stripWidth = (stripRight - stripLeft).coerceAtLeast(1f)
+        endTileSize = (size.width * 0.31f).coerceIn(
+            with(density) { 72.dp.toPx() },
+            size.height * 0.44f
+        )
+        extMinH = with(density) { 18.dp.toPx() }
+        extMaxH = with(density) { 42.dp.toPx() }
+        pipingMinH = with(density) { 3.dp.toPx() }
+        pipingMaxH = with(density) { 6.dp.toPx() }
+        zariPipingBrush = Brush.horizontalGradient(
+            colors = WovenClothRenderer.ZARI_PIPING_COLORS,
+            startX = stripLeft,
+            endX = stripRight
+        )
+        bracketStroke = Stroke(
+            width = with(density) { 1.6.dp.toPx() },
+            pathEffect = CENTER_BRACKET_DASH_EFFECT
+        )
+        occupiedCellSize = Size(cellSize - 3f, cellSize - 3f)
+        return true
+    }
+}
+
+private class LoomPathDrawCache {
+    private var lastPaths: Map<SilkColor, List<GridCell>>? = null
+
+    var completedColors: Set<SilkColor> = emptySet()
+    var occupiedCells: List<CachedCellFill> = emptyList()
+    var silkPaths: List<CachedSilkPath> = emptyList()
+    var crossingWarps: List<CachedCrossingWarp> = emptyList()
+
+    fun ensure(
+        level: LoomLevel,
+        paths: Map<SilkColor, List<GridCell>>,
+        staticCache: LoomStaticDrawCache,
+        geometryChanged: Boolean
+    ) {
+        if (!geometryChanged && lastPaths === paths) return
+        lastPaths = paths
+
+        val loomRect = staticCache.loomRect
+        val cellSize = staticCache.cellSize
+        val strokeWidth = staticCache.strokeWidth
+        val crossings = level.crossings
+        val hasCrossings = crossings.isNotEmpty()
+
+        val completed = HashSet<SilkColor>(level.endpoints.size)
+        for (color in level.endpoints.keys) {
+            if (KorvaiLoomEngine.isPathComplete(level, color, paths[color].orEmpty())) {
+                completed.add(color)
+            }
+        }
+        completedColors = completed
+
+        val fills = ArrayList<CachedCellFill>()
+        val builtPaths = ArrayList<CachedSilkPath>(paths.size)
+        val builtWarps = if (hasCrossings) ArrayList<CachedCrossingWarp>() else emptyList()
+
+        for ((color, path) in paths) {
+            if (path.isEmpty()) continue
+            val fillColor = color.shadowColor().copy(alpha = 0.45f)
+            for (cell in path) {
+                if (hasCrossings && cell in crossings) continue
+                fills.add(
+                    CachedCellFill(
+                        color = fillColor,
+                        topLeft = Offset(
+                            loomRect.left + cell.col * cellSize + 1.5f,
+                            loomRect.top + cell.row * cellSize + 1.5f
+                        )
+                    )
+                )
+            }
+
+            if (path.size >= 2) {
+                val skiaPath = Path().apply {
+                    val first = cellCenter(loomRect, cellSize, path[0])
+                    moveTo(first.x, first.y)
+                    for (i in 1 until path.size) {
+                        val pt = cellCenter(loomRect, cellSize, path[i])
+                        lineTo(pt.x, pt.y)
+                    }
+                }
+                builtPaths.add(CachedSilkPath(color = color, path = skiaPath))
+
+                if (hasCrossings && builtWarps is ArrayList) {
+                    for (i in path.indices) {
+                        val cell = path[i]
+                        if (cell !in crossings) continue
+                        if (KorvaiLoomEngine.axisAtIndex(path, i) != Axis.VERTICAL) continue
+                        val cCenter = cellCenter(loomRect, cellSize, cell)
+                        val warpPath = Path().apply {
+                            moveTo(cCenter.x, cCenter.y - cellSize * 0.52f)
+                            lineTo(cCenter.x, cCenter.y + cellSize * 0.52f)
+                        }
+                        builtWarps.add(
+                            CachedCrossingWarp(
+                                color = color,
+                                path = warpPath,
+                                shadowStart = Offset(cCenter.x, cCenter.y - strokeWidth * 0.65f),
+                                shadowEnd = Offset(cCenter.x, cCenter.y + strokeWidth * 0.65f)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        occupiedCells = fills
+        silkPaths = builtPaths
+        crossingWarps = builtWarps
+    }
+}
+
 @Composable
 fun LoomCanvas(
     state: LoomState,
@@ -104,8 +463,11 @@ fun LoomCanvas(
     onTilingFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val beatProgress = remember(state.level.id) { Animatable(0f) }
-    val tileProgress = remember(state.level.id) { Animatable(0f) }
+    val level = state.level
+    val beatProgress = remember(level.id) { Animatable(0f) }
+    val tileProgress = remember(level.id) { Animatable(0f) }
+    val staticCache = remember(level.id) { LoomStaticDrawCache() }
+    val pathCache = remember(level.id) { LoomPathDrawCache() }
 
     val latestBegin by rememberUpdatedState(onBeginDrag)
     val latestStep by rememberUpdatedState(onStepDrag)
@@ -113,7 +475,7 @@ fun LoomCanvas(
     val latestBeatDone by rememberUpdatedState(onBeatUpFinished)
     val latestTileDone by rememberUpdatedState(onTilingFinished)
 
-    LaunchedEffect(revealStage, state.level.id) {
+    LaunchedEffect(revealStage, level.id) {
         when (revealStage) {
             RevealStage.PLAYING -> {
                 beatProgress.snapTo(0f)
@@ -144,23 +506,19 @@ fun LoomCanvas(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "loomPulse")
-    val shimmerPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "loomShimmer"
+    // Hold State<Float> without reading .value in composable scope so LoomCanvas never recomposes at 60/120fps!
+    val shimmerPhaseState = rememberShimmerPhaseState(
+        enabled = true,
+        durationMillis = 4400,
+        label = "loomPulse"
     )
 
-    val gridSize = state.level.gridSize
+    val gridSize = level.gridSize
 
-    Canvas(
+    Spacer(
         modifier = modifier
             .aspectRatio(1f)
-            .pointerInput(state.level.id, gridSize, revealStage) {
+            .pointerInput(level.id, gridSize, revealStage) {
                 if (revealStage != RevealStage.PLAYING) return@pointerInput
 
                 val geom = LoomGeometry.compute(
@@ -201,130 +559,122 @@ fun LoomCanvas(
                     latestEnd()
                 }
             }
-    ) {
-        val geom = LoomGeometry.compute(
-            canvasWidthPx = size.width,
-            canvasHeightPx = size.height,
-            density = density
-        )
+            .drawWithCache {
+                val geomChanged = staticCache.ensure(level = level, size = size, density = this)
+                pathCache.ensure(
+                    level = level,
+                    paths = state.paths,
+                    staticCache = staticCache,
+                    geometryChanged = geomChanged
+                )
 
-        if (revealStage == RevealStage.PLAYING || revealStage == RevealStage.BEAT_UP) {
-            drawPlayingOrBeatUp(
-                state = state,
-                geom = geom,
-                beatFraction = if (revealStage == RevealStage.BEAT_UP) beatProgress.value else 0f,
-                solvedSnapshot = solvedSnapshot,
-                shimmerPhase = shimmerPhase
-            )
-        } else if (solvedSnapshot != null) {
-            drawContinuousTilingReveal(
-                snapshot = solvedSnapshot,
-                geom = geom,
-                tileFraction = if (revealStage == RevealStage.REVEALED) 1f else tileProgress.value,
-                shimmerPhase = shimmerPhase
-            )
-        }
-    }
+                onDrawBehind {
+                    val shimmerPhase = shimmerPhaseState.value
+                    if (revealStage == RevealStage.PLAYING || revealStage == RevealStage.BEAT_UP) {
+                        drawPlayingOrBeatUp(
+                            level = level,
+                            activeColor = state.activeColor,
+                            staticCache = staticCache,
+                            pathCache = pathCache,
+                            beatFraction = if (revealStage == RevealStage.BEAT_UP) beatProgress.value else 0f,
+                            solvedSnapshot = solvedSnapshot,
+                            shimmerPhase = shimmerPhase
+                        )
+                    } else if (solvedSnapshot != null) {
+                        drawContinuousTilingReveal(
+                            snapshot = solvedSnapshot,
+                            staticCache = staticCache,
+                            tileFraction = if (revealStage == RevealStage.REVEALED) 1f else tileProgress.value,
+                            shimmerPhase = shimmerPhase
+                        )
+                    }
+                }
+            }
+    )
 }
 
 private fun DrawScope.drawRosewoodFrame(
-    loomRect: Rect,
-    frameThickness: Float,
+    cache: LoomStaticDrawCache,
     gridSize: Int,
     alpha: Float = 1f
 ) {
-    val outerLeft = loomRect.left - frameThickness
-    val outerTop = loomRect.top - frameThickness
-    val outerW = loomRect.width + frameThickness * 2f
-    val outerH = loomRect.height + frameThickness * 2f
-    val corner = CornerRadius(14.dp.toPx(), 14.dp.toPx())
-
     // Soft studio drop shadow
     drawRoundRect(
-        color = Color(0x302B140B).copy(alpha = 0.24f * alpha),
-        topLeft = Offset(outerLeft + 2.dp.toPx(), outerTop + 5.dp.toPx()),
-        size = Size(outerW, outerH),
-        cornerRadius = corner
+        color = FRAME_SHADOW_COLOR.copy(alpha = 0.24f * alpha),
+        topLeft = cache.frameShadowOffset,
+        size = cache.frameOuterSize,
+        cornerRadius = cache.frameCorner
     )
 
-    // Carved rosewood frame gradient
+    // Carved rosewood frame gradient (cached brush modulated via native alpha)
     drawRoundRect(
-        brush = Brush.linearGradient(
-            colors = listOf(
-                KorvaiColors.RosewoodLight.copy(alpha = alpha),
-                KorvaiColors.RosewoodMid.copy(alpha = alpha),
-                KorvaiColors.RosewoodDark.copy(alpha = alpha)
-            ),
-            start = Offset(outerLeft, outerTop),
-            end = Offset(outerLeft + outerW, outerTop + outerH)
-        ),
-        topLeft = Offset(outerLeft, outerTop),
-        size = Size(outerW, outerH),
-        cornerRadius = corner
+        brush = cache.rosewoodBrush,
+        topLeft = Offset(cache.outerLeft, cache.outerTop),
+        size = cache.frameOuterSize,
+        cornerRadius = cache.frameCorner,
+        alpha = alpha
     )
 
     // Inner bevel highlight
     drawRoundRect(
-        color = Color(0x38FFF1CC).copy(alpha = 0.22f * alpha),
-        topLeft = Offset(outerLeft + 1.dp.toPx(), outerTop + 1.dp.toPx()),
-        size = Size(outerW - 2.dp.toPx(), outerH - 2.dp.toPx()),
-        cornerRadius = corner,
-        style = Stroke(width = 1.dp.toPx())
+        color = FRAME_BEVEL_COLOR.copy(alpha = 0.22f * alpha),
+        topLeft = cache.frameBevelTopLeft,
+        size = cache.frameBevelSize,
+        cornerRadius = cache.frameCorner,
+        style = cache.bevelStroke
     )
 
     // Four brass corner inlays
-    val inset = frameThickness * 0.48f
-    val pinRadius = (frameThickness * 0.16f).coerceIn(2.5.dp.toPx(), 4.2.dp.toPx())
-    val corners = listOf(
-        Offset(outerLeft + inset, outerTop + inset),
-        Offset(outerLeft + outerW - inset, outerTop + inset),
-        Offset(outerLeft + inset, outerTop + outerH - inset),
-        Offset(outerLeft + outerW - inset, outerTop + outerH - inset)
-    )
-    for (pin in corners) {
+    val pinColor = KorvaiColors.ZariBright.copy(alpha = alpha)
+    val pins = cache.cornerPins
+    for (i in pins.indices) {
         drawCircle(
-            color = KorvaiColors.ZariBright.copy(alpha = alpha),
-            radius = pinRadius,
-            center = pin
+            color = pinColor,
+            radius = cache.pinRadius,
+            center = pins[i]
         )
     }
 
     // Weaver's reed draft tick marks along top and left rosewood rails
-    val cellSize = loomRect.width / gridSize
-    val tickColor = Color(0x99F5EFE3).copy(alpha = 0.55f * alpha)
-    val tickLen = frameThickness * 0.34f
+    val loomRect = cache.loomRect
+    val cellSize = cache.cellSize
+    val tickColor = FRAME_TICK_COLOR.copy(alpha = 0.55f * alpha)
+    val topTickStart = cache.outerTop + cache.tickLen
+    val topTickEnd = topTickStart + cache.tickLen
+    val leftTickStart = cache.outerLeft + cache.tickLen
+    val leftTickEnd = leftTickStart + cache.tickLen
     for (i in 0 until gridSize) {
         val cx = loomRect.left + i * cellSize + cellSize / 2f
         val cy = loomRect.top + i * cellSize + cellSize / 2f
         drawLine(
             color = tickColor,
-            start = Offset(cx, outerTop + frameThickness * 0.34f),
-            end = Offset(cx, outerTop + frameThickness * 0.34f + tickLen),
-            strokeWidth = 1.2.dp.toPx()
+            start = Offset(cx, topTickStart),
+            end = Offset(cx, topTickEnd),
+            strokeWidth = cache.tickStrokeWidth
         )
         drawLine(
             color = tickColor,
-            start = Offset(outerLeft + frameThickness * 0.34f, cy),
-            end = Offset(outerLeft + frameThickness * 0.34f + tickLen, cy),
-            strokeWidth = 1.2.dp.toPx()
+            start = Offset(leftTickStart, cy),
+            end = Offset(leftTickEnd, cy),
+            strokeWidth = cache.tickStrokeWidth
         )
     }
 }
 
 private fun DrawScope.drawPlayingOrBeatUp(
-    state: LoomState,
-    geom: LoomGeometry,
+    level: LoomLevel,
+    activeColor: SilkColor?,
+    staticCache: LoomStaticDrawCache,
+    pathCache: LoomPathDrawCache,
     beatFraction: Float,
     solvedSnapshot: WovenSnapshot?,
     shimmerPhase: Float
 ) {
-    val loomRect = geom.loomRect
-    val frameThickness = geom.frameThickness
-    val level = state.level
+    val loomRect = staticCache.loomRect
     val n = level.gridSize
-    val cellSize = loomRect.width / n
+    val cellSize = staticCache.cellSize
 
-    drawRosewoodFrame(loomRect = loomRect, frameThickness = frameThickness, gridSize = n)
+    drawRosewoodFrame(cache = staticCache, gridSize = n)
 
     // Loom bed
     drawRect(
@@ -346,51 +696,111 @@ private fun DrawScope.drawPlayingOrBeatUp(
         for (i in 0..n) {
             val gx = loomRect.left + i * cellSize
             val gy = loomRect.top + i * cellSize
-            drawLine(KorvaiColors.WarpGuide, Offset(gx, loomRect.top), Offset(gx, loomRect.bottom), 1.dp.toPx())
-            drawLine(KorvaiColors.WarpGuide, Offset(loomRect.left, gy), Offset(loomRect.right, gy), 1.dp.toPx())
+            drawLine(KorvaiColors.WarpGuide, Offset(gx, loomRect.top), Offset(gx, loomRect.bottom), staticCache.guideStrokeWidth)
+            drawLine(KorvaiColors.WarpGuide, Offset(loomRect.left, gy), Offset(loomRect.right, gy), staticCache.guideStrokeWidth)
         }
 
         // Subtle dyed cell fill beneath occupied normal cells
-        for ((color, path) in state.paths) {
-            for (cell in path) {
-                if (cell in level.crossings) continue
-                drawRect(
-                    color = color.shadowColor().copy(alpha = 0.45f),
-                    topLeft = Offset(loomRect.left + cell.col * cellSize + 1.5f, loomRect.top + cell.row * cellSize + 1.5f),
-                    size = Size(cellSize - 3f, cellSize - 3f)
-                )
-            }
+        val occupied = pathCache.occupiedCells
+        val occupiedSize = staticCache.occupiedCellSize
+        for (i in occupied.indices) {
+            val fill = occupied[i]
+            drawRect(
+                color = fill.color,
+                topLeft = fill.topLeft,
+                size = occupiedSize
+            )
         }
 
         // Carved wooden Korvai Crossing heddle bridge markers
         for (crossing in level.crossings) {
-            drawCrossingBridgeBase(loomRect, cellSize, crossing)
+            drawCrossingBridgeBase(staticCache, crossing)
         }
 
         // Draw silk paths in two passes so at Korvai Crossings vertical warp threads pass OVER horizontal weft!
-        val strokeWidth = cellSize * 0.42f
-        drawAllSilkPaths(
-            state = state,
-            loomRect = loomRect,
-            cellSize = cellSize,
-            strokeWidth = strokeWidth,
-            shimmerPhase = shimmerPhase
-        )
+        val silkPaths = pathCache.silkPaths
+        if (silkPaths.isNotEmpty()) {
+            val dashPhase = -shimmerPhase * 42f
+            val sharedDashEffect = PathEffect.dashPathEffect(BRAID_DASH_INTERVALS, phase = dashPhase)
+            val sheenMetallicRound = Stroke(
+                width = staticCache.strokeWidth * 0.28f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+                pathEffect = sharedDashEffect
+            )
+            val sheenNormalRound = Stroke(
+                width = staticCache.strokeWidth * 0.19f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+                pathEffect = sharedDashEffect
+            )
 
-        // Draw carved silk shuttles (endpoints)
-        for ((color, pair) in level.endpoints) {
-            val complete = KorvaiLoomEngine.isPathComplete(level, color, state.paths[color].orEmpty())
-            val isActive = state.activeColor == color
-            for (ep in listOf(pair.first, pair.second)) {
-                drawShuttleEndpoint(
-                    center = cellCenter(loomRect, cellSize, ep),
-                    cellSize = cellSize,
-                    color = color,
-                    complete = complete,
-                    isActive = isActive,
-                    shimmerPhase = shimmerPhase
+            for (i in silkPaths.indices) {
+                val item = silkPaths[i]
+                drawCachedBraidedRibbon(
+                    path = item.path,
+                    color = item.color,
+                    shadowStroke = staticCache.shadowStrokeRound,
+                    rimStroke = staticCache.rimStrokeRound,
+                    bodyStroke = staticCache.bodyStrokeRound,
+                    sheenStroke = if (item.color.isMetallic) sheenMetallicRound else sheenNormalRound
                 )
             }
+
+            val warps = pathCache.crossingWarps
+            if (warps.isNotEmpty()) {
+                val sheenMetallicButt = Stroke(
+                    width = staticCache.strokeWidth * 0.28f,
+                    cap = StrokeCap.Butt,
+                    join = StrokeJoin.Round,
+                    pathEffect = sharedDashEffect
+                )
+                val sheenNormalButt = Stroke(
+                    width = staticCache.strokeWidth * 0.19f,
+                    cap = StrokeCap.Butt,
+                    join = StrokeJoin.Round,
+                    pathEffect = sharedDashEffect
+                )
+                val castShadowWidth = staticCache.strokeWidth + 6f
+                for (i in warps.indices) {
+                    val warp = warps[i]
+                    drawLine(
+                        color = CROSSING_WARP_SHADOW_COLOR,
+                        start = warp.shadowStart,
+                        end = warp.shadowEnd,
+                        strokeWidth = castShadowWidth,
+                        cap = StrokeCap.Butt
+                    )
+                    drawCachedBraidedRibbon(
+                        path = warp.path,
+                        color = warp.color,
+                        shadowStroke = staticCache.shadowStrokeButt,
+                        rimStroke = staticCache.rimStrokeButt,
+                        bodyStroke = staticCache.bodyStrokeButt,
+                        sheenStroke = if (warp.color.isMetallic) sheenMetallicButt else sheenNormalButt
+                    )
+                }
+            }
+        }
+
+        // Draw carved silk shuttles (endpoints) using pre-cached radial gradients
+        val pulse = ((sin(shimmerPhase * 2.0 * PI * 2.0) + 1.0) * 0.5).toFloat()
+        val pulseRadius = staticCache.shuttleRadius + staticCache.shuttlePulseBase + pulse * staticCache.shuttlePulseAmp
+        val pulseAlpha = 0.14f + pulse * 0.22f
+        val endpoints = staticCache.endpoints
+        val completedColors = pathCache.completedColors
+        for (i in endpoints.indices) {
+            val ep = endpoints[i]
+            val complete = ep.color in completedColors
+            val isActive = activeColor == ep.color
+            drawCachedShuttleEndpoint(
+                ep = ep,
+                cache = staticCache,
+                complete = complete,
+                isActive = isActive,
+                pulseRadius = pulseRadius,
+                pulseAlpha = pulseAlpha
+            )
         }
     }
 
@@ -413,262 +823,180 @@ private fun DrawScope.drawPlayingOrBeatUp(
             }
         }
 
-        // Descending carved rosewood reed bar
-        val reedH = geom.reedHeight
-        val reedLeft = loomRect.left - frameThickness * 1.15f
-        val reedW = loomRect.width + frameThickness * 2.3f
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    KorvaiColors.RosewoodDark,
-                    KorvaiColors.RosewoodLight,
-                    KorvaiColors.RosewoodMid,
-                    KorvaiColors.RosewoodDark
-                ),
-                startY = beatY - reedH / 2f,
-                endY = beatY + reedH / 2f
-            ),
-            topLeft = Offset(reedLeft, beatY - reedH / 2f),
-            size = Size(reedW, reedH),
-            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-        )
-        drawLine(
-            color = Color(0xAAFFF4C2),
-            start = Offset(reedLeft + 6.dp.toPx(), beatY + reedH * 0.42f),
-            end = Offset(reedLeft + reedW - 6.dp.toPx(), beatY + reedH * 0.42f),
-            strokeWidth = 1.5.dp.toPx()
-        )
+        // Descending carved rosewood reed bar (translated with cached vertical gradient!)
+        val reedH = staticCache.reedH
+        translate(top = beatY) {
+            drawRoundRect(
+                brush = staticCache.reedBrushAtOrigin,
+                topLeft = Offset(staticCache.reedLeft, -reedH / 2f),
+                size = Size(staticCache.reedW, reedH),
+                cornerRadius = staticCache.reedCorner
+            )
+            drawLine(
+                color = REED_HIGHLIGHT_COLOR,
+                start = Offset(staticCache.reedLeft + staticCache.reedHighlightInset, reedH * 0.42f),
+                end = Offset(staticCache.reedLeft + staticCache.reedW - staticCache.reedHighlightInset, reedH * 0.42f),
+                strokeWidth = staticCache.reedHighlightStrokeWidth
+            )
+        }
     }
 }
 
 private fun DrawScope.drawCrossingBridgeBase(
-    loomRect: Rect,
-    cellSize: Float,
+    cache: LoomStaticDrawCache,
     cell: GridCell
 ) {
-    val left = loomRect.left + cell.col * cellSize
-    val top = loomRect.top + cell.row * cellSize
-    val pad = cellSize * 0.1f
+    val cellSize = cache.cellSize
+    val left = cache.loomRect.left + cell.col * cellSize
+    val top = cache.loomRect.top + cell.row * cellSize
+    val pad = cache.crossingPad
+    val topLeft = Offset(left + pad, top + pad)
 
     // Subtle carved heddle recess
     drawRoundRect(
-        color = Color(0xFF311E14),
-        topLeft = Offset(left + pad, top + pad),
-        size = Size(cellSize - pad * 2f, cellSize - pad * 2f),
-        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+        color = CROSSING_RECESS_COLOR,
+        topLeft = topLeft,
+        size = cache.crossingInnerSize,
+        cornerRadius = cache.crossingCorner
     )
     drawRoundRect(
-        color = Color(0x80D6A332),
-        topLeft = Offset(left + pad, top + pad),
-        size = Size(cellSize - pad * 2f, cellSize - pad * 2f),
-        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-        style = Stroke(width = 1.2.dp.toPx())
+        color = CROSSING_BORDER_COLOR,
+        topLeft = topLeft,
+        size = cache.crossingInnerSize,
+        cornerRadius = cache.crossingCorner,
+        style = cache.crossingStroke
     )
 
     // Subtle horizontal/vertical wood bridge guide rails
     val cx = left + cellSize / 2f
     val cy = top + cellSize / 2f
-    val railColor = Color(0x45F0C75E)
-    drawLine(railColor, Offset(left + pad * 1.4f, cy), Offset(left + cellSize - pad * 1.4f, cy), 1.dp.toPx())
-    drawLine(railColor, Offset(cx, top + pad * 1.4f), Offset(cx, top + cellSize - pad * 1.4f), 1.dp.toPx())
+    val railPad = pad * 1.4f
+    drawLine(CROSSING_RAIL_COLOR, Offset(left + railPad, cy), Offset(left + cellSize - railPad, cy), cache.crossingRailStrokeWidth)
+    drawLine(CROSSING_RAIL_COLOR, Offset(cx, top + railPad), Offset(cx, top + cellSize - railPad), cache.crossingRailStrokeWidth)
 }
 
-private fun DrawScope.drawAllSilkPaths(
-    state: LoomState,
-    loomRect: Rect,
-    cellSize: Float,
-    strokeWidth: Float,
-    shimmerPhase: Float
+private fun DrawScope.drawCachedBraidedRibbon(
+    path: Path,
+    color: SilkColor,
+    shadowStroke: Stroke,
+    rimStroke: Stroke,
+    bodyStroke: Stroke,
+    sheenStroke: Stroke
 ) {
-    val crossings = state.level.crossings
-
-    // Pass 1: Draw complete continuous paths first (horizontal strands + normal paths)
-    for ((color, path) in state.paths) {
-        if (path.size < 2) continue
-        drawBraidedRibbon(
-            pts = path.map { cellCenter(loomRect, cellSize, it) },
-            color = color,
-            strokeWidth = strokeWidth,
-            shimmerPhase = shimmerPhase
+    // Cast shadow onto loom bed (reuses pre-built path via canvas translate!)
+    translate(top = 2.5f) {
+        drawPath(
+            path = path,
+            color = RIBBON_SHADOW_COLOR,
+            style = shadowStroke
         )
     }
-
-    // Pass 2: Over-draw vertical warp segments through Korvai Crossings so warp visually floats OVER weft!
-    if (crossings.isNotEmpty()) {
-        for ((color, path) in state.paths) {
-            if (path.size < 2) continue
-            for (i in path.indices) {
-                val cell = path[i]
-                if (cell !in crossings) continue
-                val axis = KorvaiLoomEngine.axisAtIndex(path, i)
-                if (axis != Axis.VERTICAL) continue
-
-                val cCenter = cellCenter(loomRect, cellSize, cell)
-                val topPt = Offset(cCenter.x, cCenter.y - cellSize * 0.52f)
-                val botPt = Offset(cCenter.x, cCenter.y + cellSize * 0.52f)
-
-                // Woven cast shadow across the underlying horizontal weft thread
-                drawLine(
-                    color = Color(0x88000000),
-                    start = Offset(cCenter.x, cCenter.y - strokeWidth * 0.65f),
-                    end = Offset(cCenter.x, cCenter.y + strokeWidth * 0.65f),
-                    strokeWidth = strokeWidth + 6f,
-                    cap = StrokeCap.Butt
-                )
-                drawBraidedRibbon(
-                    pts = listOf(topPt, botPt),
-                    color = color,
-                    strokeWidth = strokeWidth,
-                    shimmerPhase = shimmerPhase,
-                    cap = StrokeCap.Butt
-                )
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawBraidedRibbon(
-    pts: List<Offset>,
-    color: SilkColor,
-    strokeWidth: Float,
-    shimmerPhase: Float,
-    cap: StrokeCap = StrokeCap.Round
-) {
-    if (pts.size < 2) return
-    val path = Path().apply {
-        moveTo(pts.first().x, pts.first().y)
-        for (i in 1 until pts.size) {
-            lineTo(pts[i].x, pts[i].y)
-        }
-    }
-
-    // Cast shadow onto loom bed
-    drawPath(
-        path = Path().apply {
-            moveTo(pts.first().x, pts.first().y + 2.5f)
-            for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y + 2.5f)
-        },
-        color = Color(0x66000000),
-        style = Stroke(width = strokeWidth + 2f, cap = cap, join = StrokeJoin.Round)
-    )
 
     // Outer dark silk twist rim
     drawPath(
         path = path,
         color = color.shadowColor(),
-        style = Stroke(width = strokeWidth + 2.5f, cap = cap, join = StrokeJoin.Round)
+        style = rimStroke
     )
 
     // Main dyed silk body
     drawPath(
         path = path,
         color = color.baseColor(),
-        style = Stroke(width = strokeWidth * 0.84f, cap = cap, join = StrokeJoin.Round)
+        style = bodyStroke
     )
 
     // Fine braided ply specular sheen
-    val dashPhase = -shimmerPhase * 42f
     drawPath(
         path = path,
         color = color.highlightColor().copy(alpha = if (color.isMetallic) 0.9f else 0.72f),
-        style = Stroke(
-            width = if (color.isMetallic) strokeWidth * 0.28f else strokeWidth * 0.19f,
-            cap = cap,
-            join = StrokeJoin.Round,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 6f), phase = dashPhase)
-        )
+        style = sheenStroke
     )
 }
 
-private fun DrawScope.drawShuttleEndpoint(
-    center: Offset,
-    cellSize: Float,
-    color: SilkColor,
+private fun DrawScope.drawCachedShuttleEndpoint(
+    ep: CachedEndpoint,
+    cache: LoomStaticDrawCache,
     complete: Boolean,
     isActive: Boolean,
-    shimmerPhase: Float
+    pulseRadius: Float,
+    pulseAlpha: Float
 ) {
-    val radius = cellSize * 0.34f
+    val radius = cache.shuttleRadius
+    val color = ep.color
 
     if (!complete || isActive) {
-        val pulse = ((sin(shimmerPhase * 2f * PI * 2.0) + 1.0) * 0.5).toFloat()
         drawCircle(
-            color = color.highlightColor().copy(alpha = 0.14f + pulse * 0.22f),
-            radius = radius + 3.dp.toPx() + pulse * 2.5.dp.toPx(),
-            center = center
+            color = color.highlightColor().copy(alpha = pulseAlpha),
+            radius = pulseRadius,
+            center = ep.center
         )
     }
 
     // Shuttle drop shadow
     drawCircle(
-        color = Color(0x55000000),
+        color = SHUTTLE_SHADOW_COLOR,
         radius = radius + 1f,
-        center = Offset(center.x, center.y + 2f)
+        center = ep.shadowCenter
     )
 
-    // Dyed silk spool body
+    // Dyed silk spool body (cached RadialGradient)
     drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(color.highlightColor(), color.baseColor(), color.shadowColor()),
-            center = Offset(center.x - radius * 0.25f, center.y - radius * 0.25f),
-            radius = radius * 1.3f
-        ),
+        brush = ep.radialBrush,
         radius = radius,
-        center = center
+        center = ep.center
     )
 
     // Burnished rim
     drawCircle(
-        color = if (complete) Color(0xFFFFF4BD) else color.highlightColor(),
+        color = if (complete) SHUTTLE_COMPLETE_RIM_COLOR else color.highlightColor(),
         radius = radius,
-        center = center,
-        style = Stroke(width = if (complete) 2.dp.toPx() else 1.4.dp.toPx())
+        center = ep.center,
+        style = if (complete) cache.shuttleStrokeComplete else cache.shuttleStrokeIncomplete
     )
 
     // Carved rosewood eyelet center
     drawCircle(
         color = KorvaiColors.RosewoodDark,
         radius = radius * 0.31f,
-        center = center
+        center = ep.center
     )
 }
 
 private fun DrawScope.drawContinuousTilingReveal(
     snapshot: WovenSnapshot,
-    geom: LoomGeometry,
+    staticCache: LoomStaticDrawCache,
     tileFraction: Float,
     shimmerPhase: Float
 ) {
-    val loomRect = geom.loomRect
-    val frameThickness = geom.frameThickness
+    val loomRect = staticCache.loomRect
     // Fade the rosewood frame out gently as the woven cloth unrolls into a saree border
     val frameAlpha = (1f - tileFraction * 1.6f).coerceIn(0f, 1f)
     if (frameAlpha > 0.01f) {
         drawRosewoodFrame(
-            loomRect = loomRect,
-            frameThickness = frameThickness,
+            cache = staticCache,
             gridSize = snapshot.gridSize,
             alpha = frameAlpha
         )
     }
 
     val startSize = loomRect.width
-    val endTileSize = (size.width * 0.31f).coerceIn(72.dp.toPx(), size.height * 0.44f)
+    val endTileSize = staticCache.endTileSize
     val tileSize = startSize + (endTileSize - startSize) * tileFraction
     val centerX = (size.width - tileSize) / 2f
     val centerY = (size.height - tileSize) / 2f
 
-    val stripLeft = 4.dp.toPx()
-    val stripRight = size.width - 4.dp.toPx()
-    val stripWidth = (stripRight - stripLeft).coerceAtLeast(1f)
+    val stripLeft = staticCache.stripLeft
+    val stripRight = staticCache.stripRight
+    val stripWidth = staticCache.stripWidth
 
     // Fade in upper/lower matching saree silk extensions & burnished zari selvedge piping
     val selvedgeAlpha = ((tileFraction - 0.22f) / 0.78f).coerceIn(0f, 1f)
     if (selvedgeAlpha > 0f) {
         val topSilk = snapshot.cells.firstOrNull()?.firstOrNull()?.primary ?: SilkColor.C
         val botSilk = snapshot.cells.lastOrNull()?.lastOrNull()?.primary ?: SilkColor.P
-        val extH = (tileSize * 0.34f).coerceIn(18.dp.toPx(), 42.dp.toPx())
-        val pipingH = (tileSize * 0.075f).coerceIn(3.dp.toPx(), 6.dp.toPx())
+        val extH = (tileSize * 0.34f).coerceIn(staticCache.extMinH, staticCache.extMaxH)
+        val pipingH = (tileSize * 0.075f).coerceIn(staticCache.pipingMinH, staticCache.pipingMaxH)
 
         drawRect(
             color = topSilk.shadowColor().copy(alpha = selvedgeAlpha),
@@ -681,26 +1009,17 @@ private fun DrawScope.drawContinuousTilingReveal(
             size = Size(stripWidth, extH)
         )
 
-        val zariBrush = Brush.horizontalGradient(
-            colors = listOf(
-                SilkColor.Z.shadowColor().copy(alpha = selvedgeAlpha),
-                SilkColor.Z.highlightColor().copy(alpha = selvedgeAlpha),
-                SilkColor.Z.baseColor().copy(alpha = selvedgeAlpha),
-                SilkColor.Z.highlightColor().copy(alpha = selvedgeAlpha),
-                SilkColor.Z.shadowColor().copy(alpha = selvedgeAlpha)
-            ),
-            startX = stripLeft,
-            endX = stripRight
-        )
         drawRect(
-            brush = zariBrush,
+            brush = staticCache.zariPipingBrush,
             topLeft = Offset(stripLeft, centerY - pipingH),
-            size = Size(stripWidth, pipingH)
+            size = Size(stripWidth, pipingH),
+            alpha = selvedgeAlpha
         )
         drawRect(
-            brush = zariBrush,
+            brush = staticCache.zariPipingBrush,
             topLeft = Offset(stripLeft, centerY + tileSize),
-            size = Size(stripWidth, pipingH)
+            size = Size(stripWidth, pipingH),
+            alpha = selvedgeAlpha
         )
     }
 
@@ -712,6 +1031,7 @@ private fun DrawScope.drawContinuousTilingReveal(
         right = stripRight,
         bottom = centerY + tileSize + 1f
     ) {
+        val repeatAlpha = (tileFraction * 1.25f).coerceIn(0f, 1f)
         for (offset in -tilesEachSide..tilesEachSide) {
             if (offset == 0) continue
             val tx = centerX + offset * tileSize * tileFraction
@@ -724,7 +1044,7 @@ private fun DrawScope.drawContinuousTilingReveal(
                     tileSize = tileSize,
                     mirrorX = mirror,
                     shimmerPhase = shimmerPhase,
-                    alpha = (tileFraction * 1.25f).coerceIn(0f, 1f)
+                    alpha = repeatAlpha
                 )
             }
         }
@@ -744,7 +1064,7 @@ private fun DrawScope.drawContinuousTilingReveal(
             val sweepX = stripLeft - 80f + shimmerPhase * (stripWidth + 160f)
             drawRect(
                 brush = Brush.linearGradient(
-                    colors = listOf(Color.Transparent, Color(0x36FFF8D2), Color.Transparent),
+                    colors = TILING_SWEEP_COLORS,
                     start = Offset(sweepX - 55f, centerY),
                     end = Offset(sweepX + 55f, centerY + tileSize)
                 ),
@@ -758,13 +1078,10 @@ private fun DrawScope.drawContinuousTilingReveal(
     val bracketAlpha = ((tileFraction - 0.7f) / 0.3f).coerceIn(0f, 1f)
     if (bracketAlpha > 0f) {
         drawRect(
-            color = Color(0xFFFFF0A8).copy(alpha = 0.85f * bracketAlpha),
+            color = CENTER_BRACKET_COLOR.copy(alpha = 0.85f * bracketAlpha),
             topLeft = Offset(centerX + 0.75f, centerY + 0.75f),
             size = Size(tileSize - 1.5f, tileSize - 1.5f),
-            style = Stroke(
-                width = 1.6.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 6f))
-            )
+            style = staticCache.bracketStroke
         )
     }
 }

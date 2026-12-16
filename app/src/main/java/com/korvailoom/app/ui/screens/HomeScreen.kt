@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +37,9 @@ import androidx.compose.ui.unit.sp
 import com.korvailoom.app.data.UserProgress
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
 import com.korvailoom.app.domain.model.SareeChapter
+import com.korvailoom.app.domain.model.WovenSnapshot
 import com.korvailoom.app.ui.canvas.StackedSareePreview
+import com.korvailoom.app.ui.canvas.rememberShimmerPhaseState
 import com.korvailoom.app.ui.theme.KorvaiColors
 import com.korvailoom.app.ui.theme.atelierParchmentBackground
 
@@ -47,11 +50,22 @@ fun HomeScreen(
     onOpenSaree: (String) -> Unit,
     onOpenPattuPetti: () -> Unit
 ) {
-    val activeSaree = PuzzleCatalog.getSaree(progress.lastActiveSareeId) ?: PuzzleCatalog.sarees.first()
-    val nextBandIndex = progress.nextPlayableBand(activeSaree)
-    val nextBand = activeSaree.bands[nextBandIndex]
+    val activeSaree = remember(progress.lastActiveSareeId) {
+        PuzzleCatalog.getSaree(progress.lastActiveSareeId) ?: PuzzleCatalog.sarees.first()
+    }
+    val nextBand = remember(activeSaree.id, progress.solvedWeaves) {
+        activeSaree.bands[progress.nextPlayableBand(activeSaree)]
+    }
     val totalSolved = progress.solvedWeaves.size
     val totalBands = PuzzleCatalog.allLevels.size
+
+    // Single shared shimmer clock for all saree previews on HomeScreen; idle when 0 bands woven
+    val shimmerPhaseState = rememberShimmerPhaseState(
+        enabled = totalSolved > 0,
+        durationMillis = 5600,
+        label = "homeSareeShimmer"
+    )
+    val shimmerPhaseProvider = remember(shimmerPhaseState) { { shimmerPhaseState.value } }
 
     LazyColumn(
         modifier = Modifier
@@ -120,8 +134,9 @@ fun HomeScreen(
         item {
             ActiveSareeHeroCard(
                 saree = activeSaree,
-                progress = progress,
+                solvedWeaves = progress.solvedWeaves,
                 nextBandName = "${nextBand.tamilName} · ${nextBand.englishName}",
+                shimmerPhaseProvider = shimmerPhaseProvider,
                 onContinue = { onContinueWeaving(nextBand.id) },
                 onInspectSaree = { onOpenSaree(activeSaree.id) }
             )
@@ -153,8 +168,9 @@ fun HomeScreen(
         items(PuzzleCatalog.sarees, key = { it.id }) { saree ->
             SareeCollectionCard(
                 saree = saree,
-                progress = progress,
+                solvedWeaves = progress.solvedWeaves,
                 isActive = saree.id == activeSaree.id,
+                shimmerPhaseProvider = shimmerPhaseProvider,
                 onClick = { onOpenSaree(saree.id) }
             )
         }
@@ -166,13 +182,18 @@ fun HomeScreen(
 @Composable
 private fun ActiveSareeHeroCard(
     saree: SareeChapter,
-    progress: UserProgress,
+    solvedWeaves: Map<String, WovenSnapshot>,
     nextBandName: String,
+    shimmerPhaseProvider: () -> Float,
     onContinue: () -> Unit,
     onInspectSaree: () -> Unit
 ) {
-    val completedCount = progress.completedBandCount(saree)
-    val bandSnapshots = saree.bands.map { progress.solvedWeaves[it.id] }
+    val bandSnapshots = remember(saree.id, solvedWeaves) {
+        saree.bands.map { solvedWeaves[it.id] }
+    }
+    val completedCount = remember(bandSnapshots) {
+        bandSnapshots.count { it != null }
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -215,6 +236,7 @@ private fun ActiveSareeHeroCard(
             // Live 5-band growing Kanchipuram saree preview
             StackedSareePreview(
                 bands = bandSnapshots,
+                shimmerPhaseProvider = shimmerPhaseProvider,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(144.dp)
@@ -264,12 +286,17 @@ private fun ActiveSareeHeroCard(
 @Composable
 private fun SareeCollectionCard(
     saree: SareeChapter,
-    progress: UserProgress,
+    solvedWeaves: Map<String, WovenSnapshot>,
     isActive: Boolean,
+    shimmerPhaseProvider: () -> Float,
     onClick: () -> Unit
 ) {
-    val bandSnapshots = saree.bands.map { progress.solvedWeaves[it.id] }
-    val completed = progress.completedBandCount(saree)
+    val bandSnapshots = remember(saree.id, solvedWeaves) {
+        saree.bands.map { solvedWeaves[it.id] }
+    }
+    val completed = remember(bandSnapshots) {
+        bandSnapshots.count { it != null }
+    }
 
     Surface(
         onClick = onClick,
@@ -290,6 +317,7 @@ private fun SareeCollectionCard(
             StackedSareePreview(
                 bands = bandSnapshots,
                 compact = true,
+                shimmerPhaseProvider = shimmerPhaseProvider,
                 modifier = Modifier
                     .size(width = 70.dp, height = 74.dp)
                     .clip(RoundedCornerShape(8.dp))
@@ -320,8 +348,8 @@ private fun SareeCollectionCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    saree.bands.forEach { band ->
-                        val woven = band.id in progress.solvedWeaves
+                    bandSnapshots.forEach { snap ->
+                        val woven = snap != null
                         Box(
                             modifier = Modifier
                                 .size(if (woven) 8.dp else 7.dp)

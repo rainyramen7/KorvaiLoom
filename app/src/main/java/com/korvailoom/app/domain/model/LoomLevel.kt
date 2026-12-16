@@ -1,5 +1,8 @@
 package com.korvailoom.app.domain.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class LoomLevel(
     val id: String,
     val sareeId: String,
@@ -14,6 +17,7 @@ data class LoomLevel(
     val canonicalSolution: Map<SilkColor, List<GridCell>>
 )
 
+@Immutable
 data class SareeChapter(
     val id: String,
     val index: Int,

@@ -11,7 +11,7 @@ object HintEngine {
         if (KorvaiLoomEngine.isSolved(state)) return null
         for ((color, canonical) in state.level.canonicalSolution) {
             val current = state.paths[color].orEmpty()
-            if (current != canonical && current != canonical.reversed()) {
+            if (!isSameOrReversed(current, canonical)) {
                 return color
             }
         }
@@ -22,33 +22,47 @@ object HintEngine {
         val color = nextHintColor(state) ?: return state to null
         val canonical = state.level.canonicalSolution[color] ?: return state to null
         val crossings = state.level.crossings
+        val hasCrossings = crossings.isNotEmpty()
 
-        val canonicalNormalCells = canonical.filterNot { it in crossings }.toSet()
-        val canonicalCrossingAxis = mutableMapOf<GridCell, Axis>()
+        val canonicalNormalCells = HashSet<GridCell>(canonical.size)
+        val canonicalCrossingAxis = if (hasCrossings) HashMap<GridCell, Axis>(crossings.size) else null
         for (i in canonical.indices) {
             val cell = canonical[i]
-            if (cell in crossings) {
-                KorvaiLoomEngine.axisAtIndex(canonical, i)?.let { canonicalCrossingAxis[cell] = it }
+            if (hasCrossings && cell in crossings) {
+                KorvaiLoomEngine.axisAtIndex(canonical, i)?.let { canonicalCrossingAxis!![cell] = it }
+            } else {
+                canonicalNormalCells.add(cell)
             }
         }
 
         val updated = state.paths.toMutableMap()
         for ((otherColor, otherPath) in state.paths) {
-            if (otherColor == color) continue
-            val conflictIndex = otherPath.indexOfFirst { cell ->
-                if (cell in crossings) {
-                    val wantAxis = canonicalCrossingAxis[cell]
-                    if (wantAxis == null) false
-                    else {
-                        val otherAxis = KorvaiLoomEngine.axisAtIndex(otherPath, otherPath.indexOf(cell))
+            if (otherColor == color || otherPath.isEmpty()) continue
+            var conflictIndex = -1
+            for (idx in otherPath.indices) {
+                val cell = otherPath[idx]
+                val conflicts = if (hasCrossings && cell in crossings) {
+                    val wantAxis = canonicalCrossingAxis!![cell]
+                    if (wantAxis == null) {
+                        false
+                    } else {
+                        val otherAxis = KorvaiLoomEngine.axisAtIndex(otherPath, idx)
                         otherAxis == null || otherAxis == wantAxis
                     }
                 } else {
                     cell in canonicalNormalCells
                 }
+                if (conflicts) {
+                    conflictIndex = idx
+                    break
+                }
             }
             if (conflictIndex != -1) {
-                updated[otherColor] = otherPath.subList(0, conflictIndex).toList()
+                updated[otherColor] = if (conflictIndex == 0) {
+                    emptyList()
+                } else {
+                    otherPath.subList(0, conflictIndex).toList()
+                }
             }
         }
 
@@ -60,5 +74,22 @@ object HintEngine {
             undoStack = state.undoStack + listOf(state.paths)
         )
         return nextState to color
+    }
+
+    private fun isSameOrReversed(a: List<GridCell>, b: List<GridCell>): Boolean {
+        val size = a.size
+        if (size != b.size) return false
+        var sameForward = true
+        for (i in 0 until size) {
+            if (a[i] != b[i]) {
+                sameForward = false
+                break
+            }
+        }
+        if (sameForward) return true
+        for (i in 0 until size) {
+            if (a[i] != b[size - 1 - i]) return false
+        }
+        return true
     }
 }
