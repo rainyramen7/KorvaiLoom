@@ -1,0 +1,345 @@
+package com.korvailoom.app.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.korvailoom.app.data.UserProgress
+import com.korvailoom.app.domain.catalog.PuzzleCatalog
+import com.korvailoom.app.domain.model.SareeChapter
+import com.korvailoom.app.ui.canvas.StackedSareePreview
+import com.korvailoom.app.ui.theme.KorvaiColors
+import com.korvailoom.app.ui.theme.atelierParchmentBackground
+
+@Composable
+fun HomeScreen(
+    progress: UserProgress,
+    onContinueWeaving: (String) -> Unit,
+    onOpenSaree: (String) -> Unit,
+    onOpenPattuPetti: () -> Unit
+) {
+    val activeSaree = PuzzleCatalog.getSaree(progress.lastActiveSareeId) ?: PuzzleCatalog.sarees.first()
+    val nextBandIndex = progress.nextPlayableBand(activeSaree)
+    val nextBand = activeSaree.bands[nextBandIndex]
+    val totalSolved = progress.solvedWeaves.size
+    val totalBands = PuzzleCatalog.allLevels.size
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .atelierParchmentBackground()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Editorial Studio Header
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "கோர்வை",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = KorvaiColors.ZariAccent,
+                        letterSpacing = 1.sp
+                    )
+                    Text(
+                        text = "Korvai Loom",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = KorvaiColors.PrimaryInk
+                    )
+                }
+
+                Surface(
+                    onClick = onOpenPattuPetti,
+                    shape = RoundedCornerShape(22.dp),
+                    color = KorvaiColors.CardSurface,
+                    border = BorderStroke(1.dp, KorvaiColors.HairlineBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(KorvaiColors.ZariAccent)
+                        )
+                        Column {
+                            Text(
+                                text = "Pattu Petti",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "$totalSolved / $totalBands woven",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Active Saree Hero Card
+        item {
+            ActiveSareeHeroCard(
+                saree = activeSaree,
+                progress = progress,
+                nextBandName = "${nextBand.tamilName} · ${nextBand.englishName}",
+                onContinue = { onContinueWeaving(nextBand.id) },
+                onInspectSaree = { onOpenSaree(activeSaree.id) }
+            )
+        }
+
+        // Section Label
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Kanchipuram Sarees",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = KorvaiColors.PrimaryInk
+                )
+                Text(
+                    text = "4 curated looms",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KorvaiColors.MutedInk
+                )
+            }
+        }
+
+        // 4 Saree Collection Cards
+        items(PuzzleCatalog.sarees, key = { it.id }) { saree ->
+            SareeCollectionCard(
+                saree = saree,
+                progress = progress,
+                isActive = saree.id == activeSaree.id,
+                onClick = { onOpenSaree(saree.id) }
+            )
+        }
+
+        item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun ActiveSareeHeroCard(
+    saree: SareeChapter,
+    progress: UserProgress,
+    nextBandName: String,
+    onContinue: () -> Unit,
+    onInspectSaree: () -> Unit
+) {
+    val completedCount = progress.completedBandCount(saree)
+    val bandSnapshots = saree.bands.map { progress.solvedWeaves[it.id] }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = KorvaiColors.CardSurface,
+        border = BorderStroke(1.dp, KorvaiColors.HairlineBorder),
+        shadowElevation = 1.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "ON THE LOOM · ${saree.tamilName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KorvaiColors.ZariAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = saree.englishName,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = KorvaiColors.PrimaryInk
+                    )
+                }
+                Text(
+                    text = "$completedCount / ${saree.bands.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = KorvaiColors.MutedInk
+                )
+            }
+
+            // Live 5-band growing Kanchipuram saree preview
+            StackedSareePreview(
+                bands = bandSnapshots,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(144.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onInspectSaree)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (completedCount == saree.bands.size) "Saree complete" else "Next band",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KorvaiColors.MutedInk
+                    )
+                    Text(
+                        text = nextBandName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = KorvaiColors.PrimaryInk
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Button(
+                    onClick = onContinue,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = KorvaiColors.ZariAccent,
+                        contentColor = KorvaiColors.CardSurface
+                    ),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = if (completedCount == 0) "Start Weaving" else "Continue",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = KorvaiColors.CardSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SareeCollectionCard(
+    saree: SareeChapter,
+    progress: UserProgress,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    val bandSnapshots = saree.bands.map { progress.solvedWeaves[it.id] }
+    val completed = progress.completedBandCount(saree)
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = KorvaiColors.CardSurface,
+        border = BorderStroke(
+            width = if (isActive) 1.5.dp else 1.dp,
+            color = if (isActive) KorvaiColors.ZariAccent.copy(alpha = 0.65f) else KorvaiColors.HairlineBorder
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            StackedSareePreview(
+                bands = bandSnapshots,
+                compact = true,
+                modifier = Modifier
+                    .size(width = 70.dp, height = 74.dp)
+                    .clip(RoundedCornerShape(8.dp))
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = saree.tamilName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KorvaiColors.ZariAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = saree.englishName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = KorvaiColors.PrimaryInk
+                )
+                Text(
+                    text = saree.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KorvaiColors.MutedInk
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    saree.bands.forEach { band ->
+                        val woven = band.id in progress.solvedWeaves
+                        Box(
+                            modifier = Modifier
+                                .size(if (woven) 8.dp else 7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (woven) KorvaiColors.ZariAccent
+                                    else KorvaiColors.HairlineBorder
+                                )
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (completed == saree.bands.size) "Complete ✦" else "$completed of 5",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (completed == saree.bands.size) KorvaiColors.ZariAccent else KorvaiColors.MutedInk
+                    )
+                }
+            }
+        }
+    }
+}
