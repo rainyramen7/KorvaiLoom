@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Horizontal Kumkum Crimson weft silk ribbon -->
+    <path
+        android:fillColor="#96172E"
+        android:pathData="M24,47h60v14h-60z" />
+    <!-- Vertical Mayil Peacock warp silk ribbon -->
+    <path
+        android:fillColor="#0B5E66"
+        android:pathData="M47,24h14v60h-14z" />
+    <!-- Outer burnished metallic Zari korvai diamond -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,26 L82,54 L54,82 L26,54 Z"
+        android:strokeWidth="5.5"
+        android:strokeColor="#E5B742" />
+    <!-- Inner Zari temple-diamond crest -->
+    <path
+        android:fillColor="#FFF2B8"
+        android:pathData="M54,40 L68,54 L54,68 L40,54 Z" />
+    <!-- Central Turmeric sanctum jewel -->
+    <path
+        android:fillColor="#D69014"
+        android:pathData="M54,46 L62,54 L54,62 L46,54 Z" />
+    <!-- Rosewood shuttle eyelet -->
+    <path
+        android:fillColor="#2B140B"
+        android:pathData="M54,51 A3,3 0 1,0 54,57 A3,3 0 1,0 54,51 Z" />
+</vector>
