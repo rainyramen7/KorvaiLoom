@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.KorvaiLoom" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F5EFE3</item>
+    </style>
+</resources>
