@@ -74,8 +74,11 @@ private fun KorvaiApp(viewModel: KorvaiViewModel) {
                 SareeDetailScreen(
                     saree = saree,
                     progress = progress,
+                    startInFullSaree = targetRoute.startInFullSaree,
                     onBack = { viewModel.navigateBack() },
-                    onOpenLevel = { levelId -> viewModel.openLevel(levelId) }
+                    onOpenLevel = { levelId -> viewModel.openLevel(levelId) },
+                    onOpenPattuPetti = { viewModel.openPattuPetti() },
+                    onOpenNextSaree = { nextSareeId -> viewModel.openSaree(nextSareeId) }
                 )
             }
             is KorvaiRoute.Loom -> {
@@ -96,7 +99,9 @@ private fun KorvaiApp(viewModel: KorvaiViewModel) {
                         onToggleHaptics = viewModel::onToggleHaptics,
                         onWeaveAgain = viewModel::onWeaveAgain,
                         onNextBand = { nextId -> viewModel.openLevel(nextId) },
-                        onViewCompletedSaree = { sareeId -> viewModel.openSaree(sareeId) }
+                        onViewCompletedSaree = { sareeId ->
+                            viewModel.openSaree(sareeId, startInFullSaree = true)
+                        }
                     )
                 }
             }

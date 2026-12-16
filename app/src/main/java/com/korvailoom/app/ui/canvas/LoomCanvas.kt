@@ -61,6 +61,37 @@ enum class RevealStage {
     REVEALED
 }
 
+data class LoomGeometry(
+    val frameThickness: Float,
+    val reedHeight: Float,
+    val loomSize: Float,
+    val loomLeft: Float,
+    val loomTop: Float
+) {
+    val loomRect: Rect
+        get() = Rect(loomLeft, loomTop, loomLeft + loomSize, loomTop + loomSize)
+
+    companion object {
+        fun compute(canvasWidthPx: Float, canvasHeightPx: Float, density: Float): LoomGeometry {
+            val side = min(canvasWidthPx, canvasHeightPx)
+            val safeDensity = density.coerceAtLeast(1f)
+            val frameThickness = (side * 0.055f).coerceIn(14f * safeDensity, 24f * safeDensity)
+            val reedHeight = (frameThickness * 0.85f).coerceIn(12f * safeDensity, 20f * safeDensity)
+            val outerMargin = 12f * safeDensity
+            val loomSize = (side - frameThickness * 2f - outerMargin).coerceAtLeast(1f)
+            val loomLeft = (canvasWidthPx - loomSize) / 2f
+            val loomTop = (canvasHeightPx - loomSize) / 2f
+            return LoomGeometry(
+                frameThickness = frameThickness,
+                reedHeight = reedHeight,
+                loomSize = loomSize,
+                loomLeft = loomLeft,
+                loomTop = loomTop
+            )
+        }
+    }
+}
+
 @Composable
 fun LoomCanvas(
     state: LoomState,
@@ -128,23 +159,20 @@ fun LoomCanvas(
 
     Canvas(
         modifier = modifier
-            .fillMaxWidth()
             .aspectRatio(1f)
             .pointerInput(state.level.id, gridSize, revealStage) {
                 if (revealStage != RevealStage.PLAYING) return@pointerInput
 
-                val canvasW = size.width.toFloat()
-                val canvasH = size.height.toFloat()
-                val side = min(canvasW, canvasH)
-                val frameThickness = (side * 0.055f).coerceIn(14f, 24f)
-                val loomSize = side - frameThickness * 2f - 12f
-                val loomLeft = (canvasW - loomSize) / 2f
-                val loomTop = (canvasH - loomSize) / 2f
-                val cellSize = loomSize / gridSize
+                val geom = LoomGeometry.compute(
+                    canvasWidthPx = size.width.toFloat(),
+                    canvasHeightPx = size.height.toFloat(),
+                    density = density
+                )
+                val cellSize = geom.loomSize / gridSize
 
                 fun offsetToCell(offset: Offset): GridCell? {
-                    val col = floor((offset.x - loomLeft) / cellSize).toInt()
-                    val row = floor((offset.y - loomTop) / cellSize).toInt()
+                    val col = floor((offset.x - geom.loomLeft) / cellSize).toInt()
+                    val row = floor((offset.y - geom.loomTop) / cellSize).toInt()
                     if (row !in 0 until gridSize || col !in 0 until gridSize) return null
                     return GridCell(row, col)
                 }
@@ -174,18 +202,16 @@ fun LoomCanvas(
                 }
             }
     ) {
-        val side = min(size.width, size.height)
-        val frameThickness = (side * 0.055f).coerceIn(14f, 24f)
-        val loomSize = side - frameThickness * 2f - 12f
-        val loomLeft = (size.width - loomSize) / 2f
-        val loomTop = (size.height - loomSize) / 2f
-        val loomRect = Rect(loomLeft, loomTop, loomLeft + loomSize, loomTop + loomSize)
+        val geom = LoomGeometry.compute(
+            canvasWidthPx = size.width,
+            canvasHeightPx = size.height,
+            density = density
+        )
 
         if (revealStage == RevealStage.PLAYING || revealStage == RevealStage.BEAT_UP) {
             drawPlayingOrBeatUp(
                 state = state,
-                loomRect = loomRect,
-                frameThickness = frameThickness,
+                geom = geom,
                 beatFraction = if (revealStage == RevealStage.BEAT_UP) beatProgress.value else 0f,
                 solvedSnapshot = solvedSnapshot,
                 shimmerPhase = shimmerPhase
@@ -193,8 +219,7 @@ fun LoomCanvas(
         } else if (solvedSnapshot != null) {
             drawContinuousTilingReveal(
                 snapshot = solvedSnapshot,
-                loomRect = loomRect,
-                frameThickness = frameThickness,
+                geom = geom,
                 tileFraction = if (revealStage == RevealStage.REVEALED) 1f else tileProgress.value,
                 shimmerPhase = shimmerPhase
             )
@@ -249,7 +274,7 @@ private fun DrawScope.drawRosewoodFrame(
 
     // Four brass corner inlays
     val inset = frameThickness * 0.48f
-    val pinRadius = (frameThickness * 0.16f).coerceIn(2.5f, 4.2f)
+    val pinRadius = (frameThickness * 0.16f).coerceIn(2.5.dp.toPx(), 4.2.dp.toPx())
     val corners = listOf(
         Offset(outerLeft + inset, outerTop + inset),
         Offset(outerLeft + outerW - inset, outerTop + inset),
@@ -288,12 +313,13 @@ private fun DrawScope.drawRosewoodFrame(
 
 private fun DrawScope.drawPlayingOrBeatUp(
     state: LoomState,
-    loomRect: Rect,
-    frameThickness: Float,
+    geom: LoomGeometry,
     beatFraction: Float,
     solvedSnapshot: WovenSnapshot?,
     shimmerPhase: Float
 ) {
+    val loomRect = geom.loomRect
+    val frameThickness = geom.frameThickness
     val level = state.level
     val n = level.gridSize
     val cellSize = loomRect.width / n
@@ -388,7 +414,7 @@ private fun DrawScope.drawPlayingOrBeatUp(
         }
 
         // Descending carved rosewood reed bar
-        val reedH = (frameThickness * 0.85f).coerceIn(12f, 20f)
+        val reedH = geom.reedHeight
         val reedLeft = loomRect.left - frameThickness * 1.15f
         val reedW = loomRect.width + frameThickness * 2.3f
         drawRoundRect(
@@ -609,11 +635,12 @@ private fun DrawScope.drawShuttleEndpoint(
 
 private fun DrawScope.drawContinuousTilingReveal(
     snapshot: WovenSnapshot,
-    loomRect: Rect,
-    frameThickness: Float,
+    geom: LoomGeometry,
     tileFraction: Float,
     shimmerPhase: Float
 ) {
+    val loomRect = geom.loomRect
+    val frameThickness = geom.frameThickness
     // Fade the rosewood frame out gently as the woven cloth unrolls into a saree border
     val frameAlpha = (1f - tileFraction * 1.6f).coerceIn(0f, 1f)
     if (frameAlpha > 0.01f) {
@@ -626,7 +653,7 @@ private fun DrawScope.drawContinuousTilingReveal(
     }
 
     val startSize = loomRect.width
-    val endTileSize = (size.width * 0.31f).coerceIn(84f, size.height * 0.44f)
+    val endTileSize = (size.width * 0.31f).coerceIn(72.dp.toPx(), size.height * 0.44f)
     val tileSize = startSize + (endTileSize - startSize) * tileFraction
     val centerX = (size.width - tileSize) / 2f
     val centerY = (size.height - tileSize) / 2f
@@ -640,8 +667,8 @@ private fun DrawScope.drawContinuousTilingReveal(
     if (selvedgeAlpha > 0f) {
         val topSilk = snapshot.cells.firstOrNull()?.firstOrNull()?.primary ?: SilkColor.C
         val botSilk = snapshot.cells.lastOrNull()?.lastOrNull()?.primary ?: SilkColor.P
-        val extH = (tileSize * 0.34f).coerceIn(20f, 44f)
-        val pipingH = (tileSize * 0.075f).coerceIn(4f, 7f)
+        val extH = (tileSize * 0.34f).coerceIn(18.dp.toPx(), 42.dp.toPx())
+        val pipingH = (tileSize * 0.075f).coerceIn(3.dp.toPx(), 6.dp.toPx())
 
         drawRect(
             color = topSilk.shadowColor().copy(alpha = selvedgeAlpha),
@@ -765,7 +792,8 @@ private fun PreviewLoomPlaying() {
             onStepDrag = {},
             onEndDrag = {},
             onBeatUpFinished = {},
-            onTilingFinished = {}
+            onTilingFinished = {},
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -785,7 +813,8 @@ private fun PreviewLoomRevealed() {
             onStepDrag = {},
             onEndDrag = {},
             onBeatUpFinished = {},
-            onTilingFinished = {}
+            onTilingFinished = {},
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

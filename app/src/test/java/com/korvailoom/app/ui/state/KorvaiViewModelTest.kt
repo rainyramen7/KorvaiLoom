@@ -157,4 +157,24 @@ class KorvaiViewModelTest {
         assertTrue(vm.navigateBack())
         assertEquals(KorvaiRoute.Home, vm.currentRoute.value)
     }
+
+    @Test
+    fun test_open_completed_saree_starts_in_full_saree_mode() = runTest(testDispatcher) {
+        val dsScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+        val repo = createRepo(dsScope, "vm_full_saree")
+        val vm = KorvaiViewModel(repo)
+        advanceUntilIdle()
+
+        vm.openSaree("kovil_kattam", startInFullSaree = true)
+        assertEquals(
+            KorvaiRoute.SareeDetail(sareeId = "kovil_kattam", startInFullSaree = true),
+            vm.currentRoute.value
+        )
+
+        vm.openSaree("mangala_vairam")
+        assertEquals(
+            KorvaiRoute.SareeDetail(sareeId = "mangala_vairam", startInFullSaree = false),
+            vm.currentRoute.value
+        )
+    }
 }

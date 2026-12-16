@@ -51,9 +51,12 @@ class KorvaiViewModel(
         _currentRoute.value = KorvaiRoute.Home
     }
 
-    fun openSaree(sareeId: String) {
+    fun openSaree(sareeId: String, startInFullSaree: Boolean = false) {
         if (PuzzleCatalog.getSaree(sareeId) == null) return
-        _currentRoute.value = KorvaiRoute.SareeDetail(sareeId)
+        _currentRoute.value = KorvaiRoute.SareeDetail(
+            sareeId = sareeId,
+            startInFullSaree = startInFullSaree
+        )
         viewModelScope.launch { repository.setLastActiveSaree(sareeId) }
     }
 

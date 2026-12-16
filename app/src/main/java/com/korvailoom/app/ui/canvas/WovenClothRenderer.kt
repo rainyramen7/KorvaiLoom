@@ -96,10 +96,11 @@ object WovenClothRenderer {
                 size = Size(cellSize + overlap, bandThick)
             )
             // Subtle shadow cast by vertical warp onto horizontal weft
+            val shadowPad = 1.dp.toPx()
             drawRect(
                 color = Color.Black.copy(alpha = 0.32f * alpha),
-                topLeft = Offset(topLeft.x + bandPad - 1.5f, topLeft.y + bandPad),
-                size = Size(bandThick + 3f, bandThick)
+                topLeft = Offset(topLeft.x + bandPad - shadowPad, topLeft.y + bandPad),
+                size = Size(bandThick + shadowPad * 2f, bandThick)
             )
             // Vertical warp band passing over top
             drawRect(
@@ -183,7 +184,7 @@ object WovenClothRenderer {
         val tilesEachSide = ceil((bandRect.width / 2f) / tileSize).toInt() + 1
 
         if (drawSelvedgePiping) {
-            val pipingH = (tileSize * 0.07f).coerceIn(2.5f, 5.5f)
+            val pipingH = (tileSize * 0.07f).coerceIn(2.5.dp.toPx(), 5.5.dp.toPx())
             val zariBrush = Brush.horizontalGradient(
                 colors = listOf(
                     SilkColor.Z.shadowColor(),
@@ -277,7 +278,9 @@ fun WovenBorderStrip(
     )
 
     Canvas(modifier = modifier) {
-        val pipingPad = if (drawSelvedgePiping) (size.height * 0.08f).coerceIn(3f, 6f) else 0f
+        val pipingPad = if (drawSelvedgePiping) {
+            (size.height * 0.08f).coerceIn(3.dp.toPx(), 6.dp.toPx())
+        } else 0f
         val rect = Rect(
             left = 0f,
             top = pipingPad,

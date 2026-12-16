@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,12 +16,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +44,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import com.korvailoom.app.domain.engine.KorvaiLoomEngine
 import com.korvailoom.app.domain.model.GridCell
 import com.korvailoom.app.ui.canvas.LoomCanvas
@@ -106,7 +112,7 @@ fun LoomScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
@@ -118,20 +124,30 @@ fun LoomScreen(
                     Text(
                         text = "← Saree",
                         style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                     )
                 }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text(
                         text = level.tamilName,
                         style = MaterialTheme.typography.titleSmall,
-                        color = KorvaiColors.ZariAccent
+                        color = KorvaiColors.ZariAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
                     )
                     Text(
                         text = level.englishName,
                         style = MaterialTheme.typography.titleMedium,
-                        color = KorvaiColors.PrimaryInk
+                        color = KorvaiColors.PrimaryInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
                     )
                 }
 
@@ -145,6 +161,7 @@ fun LoomScreen(
                         text = if (hapticsEnabled) "Tactile" else "Silent",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (hapticsEnabled) KorvaiColors.PrimaryInk else KorvaiColors.MutedInk,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                     )
                 }
@@ -183,12 +200,14 @@ fun LoomScreen(
         }
 
         // Centerpiece: Single continuous Loom -> Beat-Up -> 1-to-1 Repeating Border Canvas
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .padding(vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
+            val squareSize = min(maxWidth, maxHeight)
             LoomCanvas(
                 state = uiState.loomState,
                 revealStage = uiState.revealStage,
@@ -198,7 +217,7 @@ fun LoomScreen(
                 onEndDrag = onEndDrag,
                 onBeatUpFinished = onBeatUpFinished,
                 onTilingFinished = onTilingFinished,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.size(squareSize)
             )
         }
 
@@ -273,11 +292,14 @@ fun LoomScreen(
                         shape = RoundedCornerShape(16.dp),
                         color = KorvaiColors.CardSurface,
                         border = BorderStroke(1.dp, KorvaiColors.HairlineBorder),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {

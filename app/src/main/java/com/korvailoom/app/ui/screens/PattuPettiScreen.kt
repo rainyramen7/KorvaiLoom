@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.korvailoom.app.data.UserProgress
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
@@ -70,7 +71,7 @@ fun PattuPettiScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
                 onClick = onBack,
@@ -81,21 +82,31 @@ fun PattuPettiScreen(
                 Text(
                     text = "← Studio",
                     style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     text = "பட்டுப் பெட்டி",
                     style = MaterialTheme.typography.labelSmall,
                     color = KorvaiColors.ZariAccent,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
                 Text(
                     text = "Pattu Petti",
                     style = MaterialTheme.typography.titleMedium,
-                    color = KorvaiColors.PrimaryInk
+                    color = KorvaiColors.PrimaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
             }
 
@@ -103,6 +114,7 @@ fun PattuPettiScreen(
                 text = "${wovenBands.size} / ${PuzzleCatalog.allLevels.size}",
                 style = MaterialTheme.typography.labelMedium,
                 color = KorvaiColors.MutedInk,
+                maxLines = 1,
                 modifier = Modifier.padding(horizontal = 8.dp)
             )
         }
@@ -244,26 +256,31 @@ fun PattuPettiScreen(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${level.tamilName} · ${level.englishName}",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = KorvaiColors.PrimaryInk
+                                        color = KorvaiColors.PrimaryInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "$sareeName · Band ${level.bandIndex + 1}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = KorvaiColors.MutedInk
+                                        color = KorvaiColors.MutedInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Text(
                                     text = "Inspect",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = KorvaiColors.ZariAccent
+                                    color = KorvaiColors.ZariAccent,
+                                    maxLines = 1
                                 )
                             }
 

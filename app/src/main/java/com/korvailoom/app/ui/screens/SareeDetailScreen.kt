@@ -16,8 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,8 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.korvailoom.app.data.UserProgress
+import com.korvailoom.app.domain.catalog.PuzzleCatalog
 import com.korvailoom.app.domain.model.LoomLevel
 import com.korvailoom.app.domain.model.SareeChapter
 import com.korvailoom.app.domain.model.WovenSnapshot
@@ -44,11 +51,17 @@ import com.korvailoom.app.ui.theme.atelierParchmentBackground
 fun SareeDetailScreen(
     saree: SareeChapter,
     progress: UserProgress,
+    startInFullSaree: Boolean = false,
     onBack: () -> Unit,
-    onOpenLevel: (String) -> Unit
+    onOpenLevel: (String) -> Unit,
+    onOpenPattuPetti: () -> Unit = {},
+    onOpenNextSaree: (String) -> Unit = {}
 ) {
     val isComplete = progress.isSareeComplete(saree)
-    var admireFullSaree by rememberSaveable(saree.id) { mutableStateOf(false) }
+    val nextSaree = PuzzleCatalog.sarees.getOrNull(saree.index + 1)
+    var admireFullSaree by rememberSaveable(saree.id, startInFullSaree) {
+        mutableStateOf(startInFullSaree && isComplete)
+    }
 
     Column(
         modifier = Modifier
@@ -63,7 +76,7 @@ fun SareeDetailScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
                 onClick = onBack,
@@ -74,21 +87,31 @@ fun SareeDetailScreen(
                 Text(
                     text = "← Studio",
                     style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     text = saree.tamilName,
                     style = MaterialTheme.typography.labelSmall,
                     color = KorvaiColors.ZariAccent,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
                 Text(
                     text = saree.englishName,
                     style = MaterialTheme.typography.titleMedium,
-                    color = KorvaiColors.PrimaryInk
+                    color = KorvaiColors.PrimaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
             }
 
@@ -104,6 +127,7 @@ fun SareeDetailScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (admireFullSaree) KorvaiColors.CardSurface else KorvaiColors.ZariAccent,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                     )
                 }
@@ -112,6 +136,7 @@ fun SareeDetailScreen(
                     text = "${progress.completedBandCount(saree)} / 5",
                     style = MaterialTheme.typography.labelMedium,
                     color = KorvaiColors.MutedInk,
+                    maxLines = 1,
                     modifier = Modifier.padding(horizontal = 8.dp)
                 )
             }
@@ -122,6 +147,7 @@ fun SareeDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -136,7 +162,7 @@ fun SareeDetailScreen(
                         bands = saree.bands.map { progress.solvedWeaves[it.id] },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(360.dp)
+                            .height(340.dp)
                             .padding(8.dp)
                             .clip(RoundedCornerShape(10.dp))
                     )
@@ -152,7 +178,7 @@ fun SareeDetailScreen(
                             .fillMaxWidth()
                             .padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
                             text = "${saree.tamilName} · ${saree.englishName}",
@@ -165,8 +191,45 @@ fun SareeDetailScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                        ) {
+                            OutlinedButton(
+                                onClick = onOpenPattuPetti,
+                                shape = RoundedCornerShape(24.dp),
+                                border = BorderStroke(1.dp, KorvaiColors.ZariAccent.copy(alpha = 0.6f))
+                            ) {
+                                Text(
+                                    text = "Open Pattu Petti",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = KorvaiColors.ZariAccent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            if (nextSaree != null) {
+                                Button(
+                                    onClick = { onOpenNextSaree(nextSaree.id) },
+                                    shape = RoundedCornerShape(24.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = KorvaiColors.ZariAccent,
+                                        contentColor = KorvaiColors.CardSurface
+                                    )
+                                ) {
+                                    Text(
+                                        text = "Next Saree →",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = KorvaiColors.CardSurface,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+                Spacer(modifier = Modifier.height(12.dp))
             }
         } else {
             LazyColumn(
