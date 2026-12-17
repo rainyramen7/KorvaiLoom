@@ -58,6 +58,9 @@ private fun KorvaiApp(viewModel: KorvaiViewModel) {
     val onViewCompletedSaree = remember(viewModel) {
         { sareeId: String -> viewModel.openSaree(sareeId, startInFullSaree = true) }
     }
+    val onUpdateWeaverName = remember(viewModel) {
+        { name: String -> viewModel.onUpdateWeaverName(name) }
+    }
 
     BackHandler(enabled = route !is KorvaiRoute.Home, onBack = onNavigateBack)
 
@@ -88,7 +91,8 @@ private fun KorvaiApp(viewModel: KorvaiViewModel) {
                     onBack = onNavigateBack,
                     onOpenLevel = onOpenLevel,
                     onOpenPattuPetti = onOpenPattuPetti,
-                    onOpenNextSaree = onOpenSaree
+                    onOpenNextSaree = onOpenSaree,
+                    onUpdateWeaverName = onUpdateWeaverName
                 )
             }
             is KorvaiRoute.Loom -> {
@@ -121,7 +125,8 @@ private fun KorvaiApp(viewModel: KorvaiViewModel) {
                     progress = progress,
                     onBack = onNavigateBack,
                     onOpenLevel = onOpenLevel,
-                    onOpenSaree = onOpenSaree
+                    onOpenSaree = onViewCompletedSaree,
+                    onUpdateWeaverName = onUpdateWeaverName
                 )
             }
         }

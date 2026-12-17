@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +28,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.korvailoom.app.data.UserProgress
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
+import com.korvailoom.app.domain.model.LoomVolume
 import com.korvailoom.app.domain.model.SareeChapter
 import com.korvailoom.app.domain.model.WovenSnapshot
 import com.korvailoom.app.ui.canvas.StackedSareePreview
@@ -66,6 +72,15 @@ fun HomeScreen(
         label = "homeSareeShimmer"
     )
     val shimmerPhaseProvider = remember(shimmerPhaseState) { { shimmerPhaseState.value } }
+
+    // Volume filter: null = All (10), or a specific LoomVolume
+    var selectedVolumeOrdinal by rememberSaveable { mutableStateOf(-1) }
+    val selectedVolume = if (selectedVolumeOrdinal in LoomVolume.entries.indices) {
+        LoomVolume.entries[selectedVolumeOrdinal]
+    } else null
+    val visibleVolumes = remember(selectedVolume) {
+        if (selectedVolume != null) listOf(selectedVolume) else LoomVolume.entries
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -142,37 +157,69 @@ fun HomeScreen(
             )
         }
 
-        // Section Label
+        // Section Label + Volume Filter Strip
         item {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Kanchipuram Sarees",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = KorvaiColors.PrimaryInk
-                )
-                Text(
-                    text = "4 curated looms",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = KorvaiColors.MutedInk
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Kanchipuram Sarees",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = KorvaiColors.PrimaryInk
+                    )
+                    Text(
+                        text = "10 looms · 3 volumes",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KorvaiColors.MutedInk
+                    )
+                }
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    item {
+                        VolumeFilterPill(
+                            label = "All (10)",
+                            selected = selectedVolume == null,
+                            onClick = { selectedVolumeOrdinal = -1 }
+                        )
+                    }
+                    items(LoomVolume.entries, key = { it.name }) { volume ->
+                        val count = PuzzleCatalog.sareesByVolume[volume]?.size ?: 0
+                        VolumeFilterPill(
+                            label = "${volume.shortLabel} ($count)",
+                            selected = selectedVolume == volume,
+                            onClick = { selectedVolumeOrdinal = volume.ordinal }
+                        )
+                    }
+                }
             }
         }
 
-        // 4 Saree Collection Cards
-        items(PuzzleCatalog.sarees, key = { it.id }) { saree ->
-            SareeCollectionCard(
-                saree = saree,
-                solvedWeaves = progress.solvedWeaves,
-                isActive = saree.id == activeSaree.id,
-                shimmerPhaseProvider = shimmerPhaseProvider,
-                onClick = { onOpenSaree(saree.id) }
-            )
+        // Volume-grouped Saree Collection Cards
+        for (volume in visibleVolumes) {
+            val volumeSarees = PuzzleCatalog.sareesByVolume[volume].orEmpty()
+            item(key = "vol_header_${volume.name}") {
+                VolumeSectionHeader(volume = volume)
+            }
+            items(volumeSarees, key = { it.id }) { saree ->
+                SareeCollectionCard(
+                    saree = saree,
+                    solvedWeaves = progress.solvedWeaves,
+                    isActive = saree.id == activeSaree.id,
+                    shimmerPhaseProvider = shimmerPhaseProvider,
+                    onClick = { onOpenSaree(saree.id) }
+                )
+            }
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }
@@ -369,5 +416,65 @@ private fun SareeCollectionCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VolumeFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (selected) KorvaiColors.ZariAccent else KorvaiColors.CardSurface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) KorvaiColors.ZariAccent else KorvaiColors.HairlineBorder
+        )
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) KorvaiColors.CardSurface else KorvaiColors.PrimaryInk,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+        )
+    }
+}
+
+@Composable
+private fun VolumeSectionHeader(volume: LoomVolume) {
+    val numeral = when (volume) {
+        LoomVolume.FOUNDATIONS -> "VOLUME I"
+        LoomVolume.INTERLACE -> "VOLUME II"
+        LoomVolume.HEIRLOOM -> "VOLUME III"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Column {
+            Text(
+                text = "$numeral · ${volume.tamilName}",
+                style = MaterialTheme.typography.labelSmall,
+                color = KorvaiColors.ZariAccent,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = volume.englishName,
+                style = MaterialTheme.typography.titleSmall,
+                color = KorvaiColors.PrimaryInk
+            )
+        }
+        Text(
+            text = volume.difficultyLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = KorvaiColors.MutedInk
+        )
     }
 }

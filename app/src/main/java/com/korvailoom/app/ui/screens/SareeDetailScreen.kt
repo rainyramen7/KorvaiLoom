@@ -46,6 +46,7 @@ import com.korvailoom.app.domain.model.WovenSnapshot
 import com.korvailoom.app.ui.canvas.StackedSareePreview
 import com.korvailoom.app.ui.canvas.WovenBorderStrip
 import com.korvailoom.app.ui.canvas.rememberShimmerPhaseState
+import com.korvailoom.app.ui.share.ShareSareeSheet
 import com.korvailoom.app.ui.theme.KorvaiColors
 import com.korvailoom.app.ui.theme.atelierParchmentBackground
 
@@ -57,7 +58,8 @@ fun SareeDetailScreen(
     onBack: () -> Unit,
     onOpenLevel: (String) -> Unit,
     onOpenPattuPetti: () -> Unit = {},
-    onOpenNextSaree: (String) -> Unit = {}
+    onOpenNextSaree: (String) -> Unit = {},
+    onUpdateWeaverName: (String) -> Unit = {}
 ) {
     val bandSnapshots = remember(saree.id, progress.solvedWeaves) {
         saree.bands.map { progress.solvedWeaves[it.id] }
@@ -72,6 +74,7 @@ fun SareeDetailScreen(
     var admireFullSaree by rememberSaveable(saree.id, startInFullSaree) {
         mutableStateOf(startInFullSaree && isComplete)
     }
+    var showShareSheet by remember(saree.id) { mutableStateOf(false) }
 
     // Single shared shimmer clock for all woven strips / full saree showcase on this screen
     val shimmerPhaseState = rememberShimmerPhaseState(
@@ -210,10 +213,28 @@ fun SareeDetailScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center
                         )
-                        Row(
+
+                        Button(
+                            onClick = { showShareSheet = true },
+                            shape = RoundedCornerShape(24.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = KorvaiColors.ZariAccent,
+                                contentColor = KorvaiColors.CardSurface
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp),
+                                .padding(top = 4.dp)
+                        ) {
+                            Text(
+                                text = "Share Saree Card ✦",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = KorvaiColors.CardSurface,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
                         ) {
                             OutlinedButton(
@@ -222,25 +243,22 @@ fun SareeDetailScreen(
                                 border = BorderStroke(1.dp, KorvaiColors.ZariAccent.copy(alpha = 0.6f))
                             ) {
                                 Text(
-                                    text = "Open Pattu Petti",
+                                    text = "Pattu Petti",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = KorvaiColors.ZariAccent,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                             if (nextSaree != null) {
-                                Button(
+                                OutlinedButton(
                                     onClick = { onOpenNextSaree(nextSaree.id) },
                                     shape = RoundedCornerShape(24.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = KorvaiColors.ZariAccent,
-                                        contentColor = KorvaiColors.CardSurface
-                                    )
+                                    border = BorderStroke(1.dp, KorvaiColors.HairlineBorder)
                                 ) {
                                     Text(
                                         text = "Next Saree →",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = KorvaiColors.CardSurface,
+                                        color = KorvaiColors.PrimaryInk,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
@@ -280,6 +298,16 @@ fun SareeDetailScreen(
                 item { Spacer(modifier = Modifier.height(14.dp)) }
             }
         }
+    }
+
+    if (showShareSheet && isComplete) {
+        ShareSareeSheet(
+            saree = saree,
+            bands = bandSnapshots.filterNotNull(),
+            initialWeaverName = progress.weaverName,
+            onUpdateWeaverName = onUpdateWeaverName,
+            onDismiss = { showShareSheet = false }
+        )
     }
 }
 

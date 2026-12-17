@@ -37,10 +37,12 @@ import androidx.compose.ui.unit.dp
 import com.korvailoom.app.data.UserProgress
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
 import com.korvailoom.app.domain.model.LoomLevel
+import com.korvailoom.app.domain.model.SareeChapter
 import com.korvailoom.app.domain.model.WovenSnapshot
 import com.korvailoom.app.ui.canvas.StackedSareePreview
 import com.korvailoom.app.ui.canvas.WovenBorderStrip
 import com.korvailoom.app.ui.canvas.rememberShimmerPhaseState
+import com.korvailoom.app.ui.share.ShareSareeSheet
 import com.korvailoom.app.ui.theme.KorvaiColors
 import com.korvailoom.app.ui.theme.atelierParchmentBackground
 
@@ -50,7 +52,8 @@ fun PattuPettiScreen(
     progress: UserProgress,
     onBack: () -> Unit,
     onOpenLevel: (String) -> Unit,
-    onOpenSaree: (String) -> Unit
+    onOpenSaree: (String) -> Unit,
+    onUpdateWeaverName: (String) -> Unit = {}
 ) {
     val completedSarees = remember(progress.solvedWeaves) {
         PuzzleCatalog.sarees.filter { progress.isSareeComplete(it) }
@@ -71,6 +74,7 @@ fun PattuPettiScreen(
     val shimmerPhaseProvider = remember(shimmerPhaseState) { { shimmerPhaseState.value } }
 
     var inspected by remember { mutableStateOf<Pair<LoomLevel, WovenSnapshot>?>(null) }
+    var sharingSaree by remember { mutableStateOf<SareeChapter?>(null) }
 
     Column(
         modifier = Modifier
@@ -207,28 +211,40 @@ fun PattuPettiScreen(
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = saree.tamilName,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = KorvaiColors.ZariAccent,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = saree.englishName,
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = KorvaiColors.PrimaryInk
+                                            color = KorvaiColors.PrimaryInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Text(
-                                        text = "Full Saree ✦",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = KorvaiColors.ZariAccent,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Surface(
+                                        onClick = { sharingSaree = saree },
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = KorvaiColors.ZariSoft,
+                                        border = BorderStroke(1.dp, KorvaiColors.ZariAccent.copy(alpha = 0.5f))
+                                    ) {
+                                        Text(
+                                            text = "Share ✦",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = KorvaiColors.ZariAccent,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
                                 }
 
                                 val sareeBands = remember(saree.id, progress.solvedWeaves) {
@@ -394,6 +410,22 @@ fun PattuPettiScreen(
                     }
                 }
             }
+        }
+    }
+
+    // Heirloom Share Card Modal Sheet
+    sharingSaree?.let { saree ->
+        val sareeBands = remember(saree.id, progress.solvedWeaves) {
+            saree.bands.mapNotNull { progress.solvedWeaves[it.id] }
+        }
+        if (sareeBands.size == saree.bands.size) {
+            ShareSareeSheet(
+                saree = saree,
+                bands = sareeBands,
+                initialWeaverName = progress.weaverName,
+                onUpdateWeaverName = onUpdateWeaverName,
+                onDismiss = { sharingSaree = null }
+            )
         }
     }
 }
