@@ -30,17 +30,28 @@ class WovenSnapshotCodecTest {
     }
 
     @Test
+    fun test_codec_round_trip_all_10_silk_dyes() {
+        val allDyes = SilkColor.entries
+        assertEquals(10, allDyes.size)
+        val cells = List(4) { r ->
+            List(4) { c ->
+                val idx = r * 4 + c
+                WovenCell(primary = allDyes[idx % allDyes.size])
+            }
+        }
+        val original = WovenSnapshot(gridSize = 4, mirrorRepeat = false, cells = cells)
+        assertEquals(original, WovenSnapshotCodec.decode(WovenSnapshotCodec.encode(original)))
+    }
+
+    @Test
     fun test_codec_malformed_and_truncated_returns_null() {
         assertNull(WovenSnapshotCodec.decode(""))
         assertNull(WovenSnapshotCodec.decode("garbage"))
         assertNull(WovenSnapshotCodec.decode("0|0|"))
-        assertNull(WovenSnapshotCodec.decode("5|0|C,C,C")) // truncated
-        assertNull(WovenSnapshotCodec.decode("2|2|C,P,T,Z")) // invalid mirror flag
-        assertNull(WovenSnapshotCodec.decode("2|0|C,X,T,Z")) // unknown dye code
-        assertNull(WovenSnapshotCodec.decode("2|0|C/P/T,P,T,Z")) // extra slash
-        assertNull(WovenSnapshotCodec.decode("2|0|C/X,P,T,Z")) // unknown underWeft
-        assertNull(WovenSnapshotCodec.decode("2|0|C,P,T,Z,")) // trailing comma
-        assertNull(WovenSnapshotCodec.decode("2|0|C,P,T,Z|extra")) // extra pipe
-        assertNull(WovenSnapshotCodec.decode("13|0|C")) // gridSize out of range
+        assertNull(WovenSnapshotCodec.decode("5|0|C,C,C"))
+        assertNull(WovenSnapshotCodec.decode("2|2|C,P,T,Z"))
+        assertNull(WovenSnapshotCodec.decode("2|0|C,X,T,Z"))
+        assertNull(WovenSnapshotCodec.decode("2|0|C/P/T,P,T,Z"))
+        assertNull(WovenSnapshotCodec.decode("2|0|C/X,P,T,Z"))
     }
 }

@@ -51,11 +51,13 @@ class ProgressRepositoryTest {
         repo.saveSolvedWeave("s1_kattam", snap)
         repo.setLastActiveSaree("korvai_mudichu")
         repo.setHapticsEnabled(false)
+        repo.setWeaverName("  Ganesh  ")
 
         val updated = repo.progressFlow.first()
         assertEquals(snap, updated.solvedWeaves["s1_kattam"])
         assertEquals("korvai_mudichu", updated.lastActiveSareeId)
         assertFalse(updated.hapticsEnabled)
+        assertEquals("Ganesh", updated.weaverName)
 
         // Inject corrupt entry into DataStore and verify repository safely skips it without crashing
         dataStore.edit { prefs ->
