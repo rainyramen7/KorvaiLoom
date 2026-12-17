@@ -31,4 +31,24 @@ class TiltShimmerMathTest {
         assertEquals(0.15f, TiltShimmerMath.combinePhase(0.9f, 0.25f), 0.001f)
         assertEquals(0.85f, TiltShimmerMath.combinePhase(0.1f, -0.25f), 0.001f)
     }
+
+    @Test
+    fun test_pitch_clamping_and_non_finite_guards_never_produce_nan() {
+        // Pitch (gy) contributes gently and symmetrically
+        val pitchPos = TiltShimmerMath.gravityToTiltOffset(0f, 6f)
+        val pitchNeg = TiltShimmerMath.gravityToTiltOffset(0f, -6f)
+        assertTrue(pitchPos > 0f)
+        assertEquals(-pitchPos, pitchNeg, 0.001f)
+
+        // Out-of-range alpha clamps cleanly to [0, 1]
+        assertEquals(0f, TiltShimmerMath.smooth(0f, 1f, alpha = -0.5f), 0.001f)
+        assertEquals(1f, TiltShimmerMath.smooth(0f, 1f, alpha = 2.0f), 0.001f)
+
+        // NaN / Infinity inputs are rejected safely without poisoning state
+        assertEquals(0f, TiltShimmerMath.gravityToTiltOffset(Float.NaN, 0f), 0.001f)
+        assertEquals(0f, TiltShimmerMath.gravityToTiltOffset(0f, Float.POSITIVE_INFINITY), 0.001f)
+        assertEquals(0.3f, TiltShimmerMath.smooth(0.3f, Float.NaN, 0.2f), 0.001f)
+        assertEquals(0f, TiltShimmerMath.smooth(Float.NaN, Float.NaN, Float.NaN), 0.001f)
+        assertTrue(TiltShimmerMath.combinePhase(Float.NaN, 0.2f).isFinite())
+    }
 }

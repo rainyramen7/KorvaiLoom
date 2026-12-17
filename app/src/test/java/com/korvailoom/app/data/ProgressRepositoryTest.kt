@@ -161,9 +161,21 @@ class ProgressRepositoryTest {
         assertEquals(listOf("cw_1", "cw_2"), afterUpsert.customWeaves.map { it.id })
         assertEquals("Temple Gold Revised", afterUpsert.customWeaves.first().title)
 
-        // Deleting removes only the matching custom weave
+        // Deleting removes only the matching custom weave; deleting non-existent id is a safe no-op
+        repo.deleteCustomWeave("nonexistent")
         repo.deleteCustomWeave("cw_1")
         val afterDelete = repo.progressFlow.first()
         assertEquals(listOf("cw_2"), afterDelete.customWeaves.map { it.id })
+
+        // Deleting the final custom weave resets list & cache cleanly to empty
+        repo.deleteCustomWeave("cw_2")
+        assertTrue(repo.progressFlow.first().customWeaves.isEmpty())
+
+        // Blank title defaults to DEFAULT_CUSTOM_TITLE and long titles clamp at MAX_CUSTOM_TITLE_LENGTH
+        repo.saveCustomWeave(CustomWeave("cw_blank", "   ", sampleSnapshot(), 4000L))
+        repo.saveCustomWeave(CustomWeave("cw_long", "X".repeat(50), sampleSnapshot(), 5000L))
+        val normalized = repo.progressFlow.first().customWeaves
+        assertEquals(ProgressRepository.MAX_CUSTOM_TITLE_LENGTH, normalized[0].title.length)
+        assertEquals(ProgressRepository.DEFAULT_CUSTOM_TITLE, normalized[1].title)
     }
 }

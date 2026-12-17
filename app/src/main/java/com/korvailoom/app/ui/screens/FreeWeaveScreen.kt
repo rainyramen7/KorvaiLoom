@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -124,13 +125,15 @@ fun FreeWeaveScreen(
     )
     val shimmerPhaseProvider = remember(shimmerPhaseState) { { shimmerPhaseState.value } }
 
-    fun applyPaint(cell: GridCell, recordUndo: Boolean) {
+    fun applyPaint(cell: GridCell, recordUndo: Boolean): Boolean {
         val updated = FreeWeaveEngine.paintCell(state, cell, recordUndo)
         if (updated !== state && updated != state) {
             state = updated
             if (soundEnabled) soundEngine?.playShuttleTick()
             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            return true
         }
+        return false
     }
 
     Column(
@@ -242,19 +245,23 @@ fun FreeWeaveScreen(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "LIVE KARAI BORDER PREVIEW",
                         style = MaterialTheme.typography.labelSmall,
                         color = KorvaiColors.ZariAccent,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = "${state.gridSize}×${state.gridSize} · ${if (state.mirrorRepeat) "Mirrored" else "Straight"}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = KorvaiColors.MutedInk
+                        color = KorvaiColors.MutedInk,
+                        maxLines = 1
                     )
                 }
                 WovenBorderStrip(
@@ -271,7 +278,9 @@ fun FreeWeaveScreen(
 
         // Compact Mode Toggles (Grid size, Repeat mode, Horizontal Symmetry)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -347,6 +356,7 @@ fun FreeWeaveScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(bottom = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
@@ -489,13 +499,15 @@ fun FreeWeaveScreen(
                             },
                             shape = RoundedCornerShape(24.dp),
                             border = BorderStroke(1.dp, KorvaiColors.HairlineBorder),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = "View in Trunk",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = KorvaiColors.PrimaryInk,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -509,6 +521,7 @@ fun FreeWeaveScreen(
                                 containerColor = KorvaiColors.ZariAccent,
                                 contentColor = KorvaiColors.CardSurface
                             ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
@@ -516,7 +529,8 @@ fun FreeWeaveScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = KorvaiColors.CardSurface,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -555,7 +569,7 @@ fun FreeWeaveScreen(
 @Composable
 private fun FreeWeavePaintingLoom(
     state: FreeWeaveState,
-    onPaintCell: (GridCell, Boolean) -> Unit,
+    onPaintCell: (GridCell, Boolean) -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val latestPaint by rememberUpdatedState(onPaintCell)
@@ -580,19 +594,22 @@ private fun FreeWeavePaintingLoom(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
+                    var recordedUndoInGesture = false
                     var lastCell = offsetToCell(down.position)
-                    if (lastCell != null) {
-                        latestPaint(lastCell, true)
+                    if (lastCell != null && latestPaint(lastCell, true)) {
+                        recordedUndoInGesture = true
                     }
                     while (true) {
                         val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull() ?: break
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
                         change.consume()
                         val cell = offsetToCell(change.position)
                         if (cell != null && cell != lastCell) {
                             lastCell = cell
-                            latestPaint(cell, false)
+                            if (latestPaint(cell, !recordedUndoInGesture)) {
+                                recordedUndoInGesture = true
+                            }
                         }
                     }
                 }
@@ -611,9 +628,8 @@ private fun FreeWeavePaintingLoom(
                     end = Offset(size.width, size.height)
                 )
                 val symmetryPathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-                val gridStroke = Stroke(width = 1.2f)
-                val symmetryStroke = Stroke(width = 2.2f, pathEffect = symmetryPathEffect)
                 val frameTrimStroke = Stroke(width = 1.8f)
+                val innerShadowStroke = Stroke(width = 2.5f)
 
                 onDrawBehind {
                     // Carved rosewood outer frame
@@ -675,13 +691,13 @@ private fun FreeWeavePaintingLoom(
                             color = lineColor,
                             start = Offset(pos, frameInset),
                             end = Offset(pos, frameInset + boardSize),
-                            strokeWidth = gridStroke.width
+                            strokeWidth = 1.2f
                         )
                         drawLine(
                             color = lineColor,
                             start = Offset(frameInset, pos),
                             end = Offset(frameInset + boardSize, pos),
-                            strokeWidth = gridStroke.width
+                            strokeWidth = 1.2f
                         )
                     }
 
@@ -692,7 +708,7 @@ private fun FreeWeavePaintingLoom(
                             color = Color(0xC8FFF2B8),
                             start = Offset(midX, frameInset + 4f),
                             end = Offset(midX, frameInset + boardSize - 4f),
-                            strokeWidth = symmetryStroke.width,
+                            strokeWidth = 2.2f,
                             pathEffect = symmetryPathEffect
                         )
                     }
@@ -702,7 +718,7 @@ private fun FreeWeavePaintingLoom(
                         color = Color(0x552B140B),
                         topLeft = Offset(frameInset, frameInset),
                         size = Size(boardSize, boardSize),
-                        style = Stroke(width = 2.5f)
+                        style = innerShadowStroke
                     )
                 }
             }
@@ -772,7 +788,7 @@ private fun StudioTogglePill(
             color = if (active) KorvaiColors.ZariAccent else KorvaiColors.PrimaryInk,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         )
     }
 }
@@ -812,7 +828,7 @@ private fun StudioActionPill(
             },
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
         )
     }
 }

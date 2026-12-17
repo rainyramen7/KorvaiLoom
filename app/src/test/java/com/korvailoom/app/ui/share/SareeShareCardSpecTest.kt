@@ -1,6 +1,9 @@
 package com.korvailoom.app.ui.share
 
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
+import com.korvailoom.app.domain.model.SilkColor
+import com.korvailoom.app.domain.model.WovenCell
+import com.korvailoom.app.domain.model.WovenSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,5 +51,23 @@ class SareeShareCardSpecTest {
         assertEquals(28.5f, SareeShareCardSpec.computeFittedTextSize(1200f, 900f, 38f, 20f), 0.01f)
         // Extreme overflow: clamps cleanly at minSize floor
         assertEquals(20f, SareeShareCardSpec.computeFittedTextSize(3000f, 900f, 38f, 20f), 0.01f)
+    }
+
+    @Test
+    fun test_custom_weave_share_spec_and_fallback_filename() {
+        val chapter = SareeShareCardSpec.customWeaveShareChapter("cw_1", "   ")
+        assertEquals("சொந்த நெசவு", chapter.tamilName)
+        assertEquals("My Korvai Border", chapter.englishName)
+
+        val snap = WovenSnapshot(6, true, List(6) { List(6) { WovenCell(SilkColor.Z) } })
+        assertEquals("6×6 Custom Motif · Mirrored Repeat", SareeShareCardSpec.formatCustomWeaveColophon(snap))
+        assertEquals("5×5 Custom Motif · Classic Repeat", SareeShareCardSpec.formatCustomWeaveColophon(snap.copy(gridSize = 5, mirrorRepeat = false)))
+
+        val threeBandLayout = SareeShareCardSpec.computeLayout(bandCount = 3)
+        assertEquals(3, threeBandLayout.bandCount)
+        assertTrue(threeBandLayout.bandHeight > 200f)
+
+        // All non-ASCII/punctuation IDs fall back safely
+        assertEquals("korvai_saree.png", SareeShareCardSpec.safeShareFileName("கோவில்!!!"))
     }
 }

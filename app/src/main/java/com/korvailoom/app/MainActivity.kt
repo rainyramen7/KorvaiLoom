@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
             )
         )
         val repository = ProgressRepository.create(applicationContext)
-        val audio = KorvaiSoundEngine().also { soundEngine = it }
+        val audio = KorvaiSoundEngine(applicationContext).also { soundEngine = it }
         setContent {
             KorvaiTheme {
                 val factory = remember(repository) { KorvaiViewModel.Factory(repository) }
@@ -49,6 +49,16 @@ class MainActivity : ComponentActivity() {
                 KorvaiApp(vm, audio)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        soundEngine?.onResume()
+    }
+
+    override fun onPause() {
+        soundEngine?.onPause()
+        super.onPause()
     }
 
     override fun onDestroy() {

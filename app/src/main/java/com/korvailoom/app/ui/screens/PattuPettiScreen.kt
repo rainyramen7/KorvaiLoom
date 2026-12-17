@@ -541,6 +541,7 @@ fun PattuPettiScreen(
 
     // Custom Weave Inspection Modal Sheet
     inspectedCustom?.let { weave ->
+        var confirmDelete by remember(weave.id) { mutableStateOf(false) }
         ModalBottomSheet(
             onDismissRequest = { inspectedCustom = null },
             containerColor = KorvaiColors.CardSurface
@@ -591,14 +592,20 @@ fun PattuPettiScreen(
                 ) {
                     TextButton(
                         onClick = {
-                            inspectedCustom = null
-                            onDeleteCustomWeave(weave.id)
-                        }
+                            if (confirmDelete) {
+                                inspectedCustom = null
+                                onDeleteCustomWeave(weave.id)
+                            } else {
+                                confirmDelete = true
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = "Delete",
+                            text = if (confirmDelete) "Confirm Delete" else "Delete",
                             style = MaterialTheme.typography.labelMedium,
-                            color = KorvaiColors.MutedInk
+                            color = if (confirmDelete) MaterialTheme.colorScheme.error else KorvaiColors.MutedInk,
+                            maxLines = 1
                         )
                     }
                     Spacer(modifier = Modifier.weight(1f))
@@ -608,12 +615,14 @@ fun PattuPettiScreen(
                             onOpenFreeWeave(weave.id)
                         },
                         shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, KorvaiColors.HairlineBorder)
+                        border = BorderStroke(1.dp, KorvaiColors.HairlineBorder),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = "Edit",
                             style = MaterialTheme.typography.labelMedium,
-                            color = KorvaiColors.PrimaryInk
+                            color = KorvaiColors.PrimaryInk,
+                            maxLines = 1
                         )
                     }
                     Button(
@@ -625,13 +634,15 @@ fun PattuPettiScreen(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = KorvaiColors.ZariAccent,
                             contentColor = KorvaiColors.CardSurface
-                        )
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = "Share ✦",
                             style = MaterialTheme.typography.labelMedium,
                             color = KorvaiColors.CardSurface,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
                 }

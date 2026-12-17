@@ -220,6 +220,14 @@ class KorvaiViewModelTest {
         assertEquals(1, vm.progress.value.customWeaves.size)
         assertEquals(saved.id, vm.progress.value.customWeaves.first().id)
 
+        // Updating existing custom weave preserves id and updates title (blank falls back to default)
+        val updated = vm.saveCustomWeave("   ", snap.copy(mirrorRepeat = true), existingId = saved.id)
+        advanceUntilIdle()
+        assertEquals(saved.id, updated.id)
+        assertEquals(ProgressRepository.DEFAULT_CUSTOM_TITLE, updated.title)
+        assertEquals(1, vm.progress.value.customWeaves.size)
+        assertTrue(vm.progress.value.customWeaves.first().snapshot.mirrorRepeat)
+
         // Editing from PattuPetti returns to PattuPetti on back
         vm.openFreeWeave(editWeaveId = saved.id, returnToPattuPetti = true)
         assertEquals(KorvaiRoute.FreeWeave(saved.id, returnToPattuPetti = true), vm.currentRoute.value)

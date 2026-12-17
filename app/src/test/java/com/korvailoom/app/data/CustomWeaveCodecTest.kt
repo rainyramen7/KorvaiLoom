@@ -16,7 +16,7 @@ class CustomWeaveCodecTest {
         val snap2 = WovenSnapshot(6, true, List(6) { List(6) { WovenCell(SilkColor.E) } })
         val items = listOf(
             CustomWeave("cw_1", "கோவில் | My Border;", snap1, 1700000000000L),
-            CustomWeave("cw_2", "Emerald Lotus", snap2, 1700000005000L)
+            CustomWeave("cw_2", "100% Gold\tTab\nLine ✦", snap2, 1700000005000L)
         )
 
         val encoded = CustomWeaveCodec.encodeList(items)
@@ -28,7 +28,9 @@ class CustomWeaveCodecTest {
     fun test_malformed_lines_are_skipped_gracefully() {
         val snap = WovenSnapshot(5, false, List(5) { List(5) { WovenCell(SilkColor.C) } })
         val validLine = CustomWeaveCodec.encodeList(listOf(CustomWeave("cw_ok", "Valid", snap, 123L)))
-        val mixed = "corrupt_line\n\n$validLine\nbad;fields;not_a_number;5|0|BAD"
+        val badPercentLine = "cw_bad\tbad%ZZtitle\t123\t${WovenSnapshotCodec.encode(snap)}"
+        val blankIdLine = "   \tValid\t123\t${WovenSnapshotCodec.encode(snap)}"
+        val mixed = "corrupt_line\n\n$validLine\n$badPercentLine\n$blankIdLine\nbad\tfields\tnot_a_number\t5|0|BAD"
 
         val decoded = CustomWeaveCodec.decodeList(mixed)
         assertEquals(1, decoded.size)

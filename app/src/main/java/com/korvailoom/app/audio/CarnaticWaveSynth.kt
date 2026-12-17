@@ -110,4 +110,49 @@ object CarnaticWaveSynth {
         val scaled = (normalized * 32767.0).roundToInt().coerceIn(-32767, 32767)
         return scaled.toShort()
     }
+
+    /** Encodes a 16-bit mono PCM buffer into a canonical RIFF/WAVE byte array for SoundPool loading. */
+    fun encodeWav(pcm: ShortArray, sampleRate: Int = SAMPLE_RATE): ByteArray {
+        val dataSize = pcm.size * 2
+        val totalSize = 44 + dataSize
+        val bytes = ByteArray(totalSize)
+
+        fun writeAscii(offset: Int, text: String) {
+            for (i in text.indices) bytes[offset + i] = text[i].code.toByte()
+        }
+
+        fun writeIntLE(offset: Int, value: Int) {
+            bytes[offset] = (value and 0xFF).toByte()
+            bytes[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+            bytes[offset + 2] = ((value ushr 16) and 0xFF).toByte()
+            bytes[offset + 3] = ((value ushr 24) and 0xFF).toByte()
+        }
+
+        fun writeShortLE(offset: Int, value: Int) {
+            bytes[offset] = (value and 0xFF).toByte()
+            bytes[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+        }
+
+        writeAscii(0, "RIFF")
+        writeIntLE(4, 36 + dataSize)
+        writeAscii(8, "WAVE")
+        writeAscii(12, "fmt ")
+        writeIntLE(16, 16) // PCM subchunk size
+        writeShortLE(20, 1) // PCM format
+        writeShortLE(22, 1) // Mono
+        writeIntLE(24, sampleRate)
+        writeIntLE(28, sampleRate * 2) // Byte rate (sampleRate * channels * bytesPerSample)
+        writeShortLE(32, 2) // Block align
+        writeShortLE(34, 16) // Bits per sample
+        writeAscii(36, "data")
+        writeIntLE(40, dataSize)
+
+        var pos = 44
+        for (sample in pcm) {
+            val v = sample.toInt()
+            bytes[pos++] = (v and 0xFF).toByte()
+            bytes[pos++] = ((v ushr 8) and 0xFF).toByte()
+        }
+        return bytes
+    }
 }

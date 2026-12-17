@@ -24,6 +24,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 fun rememberTiltOffsetState(enabled: Boolean): State<Float> {
     val offsetState = remember { mutableFloatStateOf(0f) }
     if (!enabled) {
+        if (offsetState.floatValue != 0f) {
+            offsetState.floatValue = 0f
+        }
         return offsetState
     }
 

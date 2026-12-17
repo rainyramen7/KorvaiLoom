@@ -507,10 +507,12 @@ fun LoomCanvas(
     }
 
     // Hold State<Float> without reading .value in composable scope so LoomCanvas never recomposes at 60/120fps!
+    // Tilt sensor is enabled only once woven metallic cloth is visible (BEAT_UP / TILING / REVEALED).
     val shimmerPhaseState = rememberShimmerPhaseState(
         enabled = true,
         durationMillis = 4400,
-        label = "loomPulse"
+        label = "loomPulse",
+        tiltReactive = revealStage != RevealStage.PLAYING
     )
 
     val gridSize = level.gridSize
@@ -720,7 +722,7 @@ private fun DrawScope.drawPlayingOrBeatUp(
         // Draw silk paths in two passes so at Korvai Crossings vertical warp threads pass OVER horizontal weft!
         val silkPaths = pathCache.silkPaths
         if (silkPaths.isNotEmpty()) {
-            val dashPhase = -shimmerPhase * 42f
+            val dashPhase = -shimmerPhase * 45f
             val sharedDashEffect = PathEffect.dashPathEffect(BRAID_DASH_INTERVALS, phase = dashPhase)
             val sheenMetallicRound = Stroke(
                 width = staticCache.strokeWidth * 0.28f,
