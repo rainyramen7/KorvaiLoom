@@ -64,7 +64,10 @@ fun ShareSareeSheet(
     bands: List<WovenSnapshot>,
     initialWeaverName: String,
     onUpdateWeaverName: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    headerEyebrow: String? = null,
+    customColophon: String? = null,
+    shareButtonLabel: String = "Share Saree Card ✦"
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -77,7 +80,7 @@ fun ShareSareeSheet(
     var hasRenderedOnce by remember(saree.id) { mutableStateOf(false) }
 
     // Render crisp half-scale preview (540x675, 4x less RAM) immediately on open, debounced while typing
-    LaunchedEffect(saree.id, bands, nameInput) {
+    LaunchedEffect(saree.id, saree.englishName, bands, nameInput, headerEyebrow, customColophon) {
         if (hasRenderedOnce) {
             delay(150)
             onUpdateWeaverName(nameInput)
@@ -87,7 +90,9 @@ fun ShareSareeSheet(
                 saree = saree,
                 bands = bands,
                 weaverName = nameInput,
-                scale = 0.5f
+                scale = 0.5f,
+                headerEyebrow = headerEyebrow,
+                customColophon = customColophon
             )
         }
         previewBitmap = rendered
@@ -207,7 +212,9 @@ fun ShareSareeSheet(
                                     context = context,
                                     saree = saree,
                                     bands = bands,
-                                    weaverName = nameInput
+                                    weaverName = nameInput,
+                                    headerEyebrow = headerEyebrow,
+                                    customColophon = customColophon
                                 )
                             } catch (_: Exception) {
                                 shareError = "Could not open share sheet on this device."
@@ -233,7 +240,7 @@ fun ShareSareeSheet(
                         )
                     } else {
                         Text(
-                            text = "Share Saree Card ✦",
+                            text = shareButtonLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = KorvaiColors.CardSurface,
                             fontWeight = FontWeight.SemiBold

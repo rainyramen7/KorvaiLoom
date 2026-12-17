@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
+import com.korvailoom.app.domain.model.CustomWeave
 import com.korvailoom.app.domain.model.SilkColor
 import com.korvailoom.app.domain.model.WovenCell
 import com.korvailoom.app.domain.model.WovenSnapshot
@@ -122,5 +123,47 @@ class ProgressRepositoryTest {
         assertEquals(2, afterSecondSave.solvedWeaves.size)
         assertSame(firstSnapInstance, afterSecondSave.solvedWeaves["s1_kattam"])
         assertEquals(snap2, afterSecondSave.solvedWeaves["s1_vairaoosi"])
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun test_sound_and_custom_weaves_persist_and_reuse_cache() = runTest {
+        val dsScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = dsScope,
+            produceFile = { File(tempFolder.root, "test_custom_prefs.preferences_pb") }
+        )
+        val repo = ProgressRepository(dataStore)
+
+        val initial = repo.progressFlow.first()
+        assertTrue(initial.soundEnabled)
+        assertTrue(initial.customWeaves.isEmpty())
+
+        val w1 = CustomWeave("cw_1", "  Temple Gold  ", sampleSnapshot(), 1000L)
+        val w2 = CustomWeave("cw_2", "Peacock Border", sampleSnapshot().copy(mirrorRepeat = true), 2000L)
+        repo.saveCustomWeave(w1)
+        repo.saveCustomWeave(w2)
+
+        val afterSave = repo.progressFlow.first()
+        assertEquals(listOf("cw_2", "cw_1"), afterSave.customWeaves.map { it.id })
+        assertEquals("Temple Gold", afterSave.customWeaves[1].title)
+
+        // Updating soundEnabled must reuse cached customWeaves reference
+        val cachedList = afterSave.customWeaves
+        repo.setSoundEnabled(false)
+        val afterSound = repo.progressFlow.first()
+        assertFalse(afterSound.soundEnabled)
+        assertSame(cachedList, afterSound.customWeaves)
+
+        // Upserting existing id updates title and moves it to the top
+        repo.saveCustomWeave(w1.copy(title = "Temple Gold Revised", createdAtMillis = 3000L))
+        val afterUpsert = repo.progressFlow.first()
+        assertEquals(listOf("cw_1", "cw_2"), afterUpsert.customWeaves.map { it.id })
+        assertEquals("Temple Gold Revised", afterUpsert.customWeaves.first().title)
+
+        // Deleting removes only the matching custom weave
+        repo.deleteCustomWeave("cw_1")
+        val afterDelete = repo.progressFlow.first()
+        assertEquals(listOf("cw_2"), afterDelete.customWeaves.map { it.id })
     }
 }

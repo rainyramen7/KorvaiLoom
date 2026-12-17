@@ -9,10 +9,12 @@ import com.korvailoom.app.data.UserProgress
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
 import com.korvailoom.app.domain.engine.HintEngine
 import com.korvailoom.app.domain.engine.KorvaiLoomEngine
+import com.korvailoom.app.domain.model.CustomWeave
 import com.korvailoom.app.domain.model.GridCell
 import com.korvailoom.app.domain.model.LoomState
 import com.korvailoom.app.domain.model.SilkColor
 import com.korvailoom.app.domain.model.WovenSnapshot
+import java.util.UUID
 import com.korvailoom.app.ui.canvas.RevealStage
 import com.korvailoom.app.ui.navigation.KorvaiRoute
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,11 +103,26 @@ class KorvaiViewModel(
         _currentRoute.value = KorvaiRoute.PattuPetti
     }
 
+    fun openFreeWeave(editWeaveId: String? = null, returnToPattuPetti: Boolean = false) {
+        _currentRoute.value = KorvaiRoute.FreeWeave(
+            editWeaveId = editWeaveId,
+            returnToPattuPetti = returnToPattuPetti
+        )
+    }
+
     fun navigateBack(): Boolean {
         return when (val route = _currentRoute.value) {
             is KorvaiRoute.Home -> false
             is KorvaiRoute.PattuPetti -> {
                 _currentRoute.value = KorvaiRoute.Home
+                true
+            }
+            is KorvaiRoute.FreeWeave -> {
+                _currentRoute.value = if (route.returnToPattuPetti) {
+                    KorvaiRoute.PattuPetti
+                } else {
+                    KorvaiRoute.Home
+                }
                 true
             }
             is KorvaiRoute.SareeDetail -> {
@@ -212,6 +229,27 @@ class KorvaiViewModel(
 
     fun onUpdateWeaverName(name: String) {
         viewModelScope.launch { repository.setWeaverName(name) }
+    }
+
+    fun saveCustomWeave(
+        title: String,
+        snapshot: WovenSnapshot,
+        existingId: String? = null
+    ): CustomWeave {
+        val cleaned = title.trim().take(ProgressRepository.MAX_CUSTOM_TITLE_LENGTH)
+            .ifEmpty { ProgressRepository.DEFAULT_CUSTOM_TITLE }
+        val weave = CustomWeave(
+            id = existingId ?: "cw_${UUID.randomUUID().toString().take(8)}",
+            title = cleaned,
+            snapshot = snapshot,
+            createdAtMillis = System.currentTimeMillis()
+        )
+        viewModelScope.launch { repository.saveCustomWeave(weave) }
+        return weave
+    }
+
+    fun deleteCustomWeave(id: String) {
+        viewModelScope.launch { repository.deleteCustomWeave(id) }
     }
 
     private fun checkSolveAndUpdate(current: LoomUiState, updated: LoomState) {

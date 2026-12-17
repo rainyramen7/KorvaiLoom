@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
+import com.korvailoom.app.domain.model.CustomWeave
 import com.korvailoom.app.domain.model.SareeChapter
 import com.korvailoom.app.domain.model.WovenSnapshot
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +25,8 @@ data class UserProgress(
     val lastActiveSareeId: String = PuzzleCatalog.sarees.first().id,
     val hapticsEnabled: Boolean = true,
     val soundEnabled: Boolean = true,
-    val weaverName: String = ""
+    val weaverName: String = "",
+    val customWeaves: List<CustomWeave> = emptyList()
 ) {
     fun isBandUnlocked(saree: SareeChapter, bandIndex: Int): Boolean {
         if (bandIndex <= 0) return true
@@ -55,6 +57,8 @@ class ProgressRepository(private val dataStore: DataStore<Preferences>) {
 
     private val cacheLock = Any()
     private var lastWeavesCache: DecodedWeavesCache? = null
+    private var lastCustomRaw: String? = null
+    private var lastCustomDecoded: List<CustomWeave> = emptyList()
 
     val progressFlow: Flow<UserProgress> = dataStore.data.map { prefs ->
         val weaves = decodeWeavesIncremental(prefs)
@@ -64,14 +68,31 @@ class ProgressRepository(private val dataStore: DataStore<Preferences>) {
         val haptics = prefs[KEY_HAPTICS_ENABLED] ?: true
         val sound = prefs[KEY_SOUND_ENABLED] ?: true
         val weaver = prefs[KEY_WEAVER_NAME].orEmpty()
+        val customWeaves = decodeCustomWeavesCached(prefs[KEY_CUSTOM_WEAVES])
 
         UserProgress(
             solvedWeaves = weaves,
             lastActiveSareeId = activeSaree,
             hapticsEnabled = haptics,
             soundEnabled = sound,
-            weaverName = weaver
+            weaverName = weaver,
+            customWeaves = customWeaves
         )
+    }
+
+    private fun decodeCustomWeavesCached(raw: String?): List<CustomWeave> {
+        synchronized(cacheLock) {
+            if (raw.isNullOrEmpty()) {
+                lastCustomRaw = null
+                lastCustomDecoded = emptyList()
+                return emptyList()
+            }
+            if (raw == lastCustomRaw) return lastCustomDecoded
+            val decoded = CustomWeaveCodec.decodeList(raw)
+            lastCustomRaw = raw
+            lastCustomDecoded = decoded
+            return decoded
+        }
     }
 
     private fun decodeWeavesIncremental(prefs: Preferences): Map<String, WovenSnapshot> {
@@ -153,12 +174,36 @@ class ProgressRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    suspend fun saveCustomWeave(weave: CustomWeave) {
+        val cleanedTitle = weave.title.trim().take(MAX_CUSTOM_TITLE_LENGTH).ifEmpty { DEFAULT_CUSTOM_TITLE }
+        val normalized = weave.copy(title = cleanedTitle)
+        dataStore.edit { prefs ->
+            val current = CustomWeaveCodec.decodeList(prefs[KEY_CUSTOM_WEAVES].orEmpty())
+            val withoutSameId = current.filterNot { it.id == normalized.id }
+            val updated = (listOf(normalized) + withoutSameId).take(MAX_CUSTOM_WEAVES)
+            prefs[KEY_CUSTOM_WEAVES] = CustomWeaveCodec.encodeList(updated)
+        }
+    }
+
+    suspend fun deleteCustomWeave(id: String) {
+        dataStore.edit { prefs ->
+            val current = CustomWeaveCodec.decodeList(prefs[KEY_CUSTOM_WEAVES].orEmpty())
+            val updated = current.filterNot { it.id == id }
+            if (updated.size == current.size) return@edit
+            prefs[KEY_CUSTOM_WEAVES] = CustomWeaveCodec.encodeList(updated)
+        }
+    }
+
     companion object {
         const val MAX_WEAVER_NAME_LENGTH = 32
+        const val MAX_CUSTOM_TITLE_LENGTH = 28
+        const val DEFAULT_CUSTOM_TITLE = "My Korvai Border"
+        private const val MAX_CUSTOM_WEAVES = 40
         private val KEY_LAST_ACTIVE_SAREE = stringPreferencesKey("last_active_saree")
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         private val KEY_WEAVER_NAME = stringPreferencesKey("weaver_name")
+        private val KEY_CUSTOM_WEAVES = stringPreferencesKey("custom_weaves")
         private val WEAVE_KEYS: List<Pair<String, Preferences.Key<String>>> =
             PuzzleCatalog.allLevels.map { it.id to stringPreferencesKey("weave_${it.id}") }
         private val WEAVE_KEY_BY_ID: Map<String, Preferences.Key<String>> = WEAVE_KEYS.toMap()

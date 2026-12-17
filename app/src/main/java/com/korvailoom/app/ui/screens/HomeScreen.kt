@@ -55,7 +55,8 @@ fun HomeScreen(
     progress: UserProgress,
     onContinueWeaving: (String) -> Unit,
     onOpenSaree: (String) -> Unit,
-    onOpenPattuPetti: () -> Unit
+    onOpenPattuPetti: () -> Unit,
+    onOpenFreeWeave: () -> Unit = {}
 ) {
     val activeSaree = remember(progress.lastActiveSareeId) {
         PuzzleCatalog.getSaree(progress.lastActiveSareeId) ?: PuzzleCatalog.sarees.first()
@@ -137,7 +138,11 @@ fun HomeScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "$totalSolved / $totalBands woven",
+                                text = if (totalSolved == 0 && progress.customWeaves.isNotEmpty()) {
+                                    "${progress.customWeaves.size} custom"
+                                } else {
+                                    "$totalSolved / $totalBands woven"
+                                },
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
@@ -155,6 +160,14 @@ fun HomeScreen(
                 shimmerPhaseProvider = shimmerPhaseProvider,
                 onContinue = { onContinueWeaving(nextBand.id) },
                 onInspectSaree = { onOpenSaree(activeSaree.id) }
+            )
+        }
+
+        // Sondha Nesavu · Free-Weave Studio Entry Card
+        item {
+            FreeWeaveStudioCard(
+                savedCount = progress.customWeaves.size,
+                onOpen = onOpenFreeWeave
             )
         }
 
@@ -224,6 +237,74 @@ fun HomeScreen(
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun FreeWeaveStudioCard(
+    savedCount: Int,
+    onOpen: () -> Unit
+) {
+    Surface(
+        onClick = onOpen,
+        shape = RoundedCornerShape(16.dp),
+        color = KorvaiColors.CardSurface,
+        border = BorderStroke(1.dp, KorvaiColors.ZariAccent.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = "சொந்த நெசவு · FREE-WEAVE STUDIO",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KorvaiColors.ZariAccent,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Weave Your Own Border",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = KorvaiColors.PrimaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (savedCount > 0) {
+                        "All 10 silk dyes · $savedCount saved in Pattu Petti"
+                    } else {
+                        "Paint custom motifs in all 10 silk dyes & zari"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KorvaiColors.MutedInk,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = KorvaiColors.ZariSoft,
+                border = BorderStroke(1.dp, KorvaiColors.ZariAccent.copy(alpha = 0.5f))
+            ) {
+                Text(
+                    text = "Open →",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = KorvaiColors.ZariAccent,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
     }
 }
 

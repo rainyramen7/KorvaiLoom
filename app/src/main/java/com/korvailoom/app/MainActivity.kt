@@ -17,6 +17,7 @@ import com.korvailoom.app.audio.KorvaiSoundEngine
 import com.korvailoom.app.data.ProgressRepository
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
 import com.korvailoom.app.ui.navigation.KorvaiRoute
+import com.korvailoom.app.ui.screens.FreeWeaveScreen
 import com.korvailoom.app.ui.screens.HomeScreen
 import com.korvailoom.app.ui.screens.LoomScreen
 import com.korvailoom.app.ui.screens.PattuPettiScreen
@@ -68,6 +69,10 @@ private fun KorvaiApp(
     val onOpenLevel = remember(viewModel) { { levelId: String -> viewModel.openLevel(levelId) } }
     val onOpenSaree = remember(viewModel) { { sareeId: String -> viewModel.openSaree(sareeId) } }
     val onOpenPattuPetti = remember(viewModel) { { viewModel.openPattuPetti() } }
+    val onOpenFreeWeaveFromHome = remember(viewModel) { { viewModel.openFreeWeave() } }
+    val onOpenFreeWeaveFromTrunk = remember(viewModel) {
+        { editId: String? -> viewModel.openFreeWeave(editWeaveId = editId, returnToPattuPetti = true) }
+    }
     val onViewCompletedSaree = remember(viewModel) {
         { sareeId: String -> viewModel.openSaree(sareeId, startInFullSaree = true) }
     }
@@ -89,7 +94,8 @@ private fun KorvaiApp(
                     progress = progress,
                     onContinueWeaving = onOpenLevel,
                     onOpenSaree = onOpenSaree,
-                    onOpenPattuPetti = onOpenPattuPetti
+                    onOpenPattuPetti = onOpenPattuPetti,
+                    onOpenFreeWeave = onOpenFreeWeaveFromHome
                 )
             }
             is KorvaiRoute.SareeDetail -> {
@@ -143,7 +149,32 @@ private fun KorvaiApp(
                     onBack = onNavigateBack,
                     onOpenLevel = onOpenLevel,
                     onOpenSaree = onViewCompletedSaree,
-                    onUpdateWeaverName = onUpdateWeaverName
+                    onUpdateWeaverName = onUpdateWeaverName,
+                    onOpenFreeWeave = onOpenFreeWeaveFromTrunk,
+                    onDeleteCustomWeave = viewModel::deleteCustomWeave
+                )
+            }
+            is KorvaiRoute.FreeWeave -> {
+                val progress by viewModel.progress.collectAsStateWithLifecycle()
+                val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
+                val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
+                val existing = remember(targetRoute.editWeaveId, progress.customWeaves) {
+                    targetRoute.editWeaveId?.let { id ->
+                        progress.customWeaves.firstOrNull { it.id == id }
+                    }
+                }
+                FreeWeaveScreen(
+                    existingWeave = existing,
+                    weaverName = progress.weaverName,
+                    hapticsEnabled = hapticsEnabled,
+                    soundEnabled = soundEnabled,
+                    soundEngine = soundEngine,
+                    backLabel = if (targetRoute.returnToPattuPetti) "← Trunk" else "← Studio",
+                    onBack = onNavigateBack,
+                    onToggleSound = viewModel::onToggleSound,
+                    onUpdateWeaverName = onUpdateWeaverName,
+                    onSaveCustomWeave = viewModel::saveCustomWeave,
+                    onOpenPattuPetti = onOpenPattuPetti
                 )
             }
         }

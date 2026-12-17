@@ -11,4 +11,8 @@ sealed interface KorvaiRoute {
     ) : KorvaiRoute
     data class Loom(val levelId: String) : KorvaiRoute
     data object PattuPetti : KorvaiRoute
+    data class FreeWeave(
+        val editWeaveId: String? = null,
+        val returnToPattuPetti: Boolean = false
+    ) : KorvaiRoute
 }

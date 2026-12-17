@@ -3,6 +3,7 @@ package com.korvailoom.app.ui.state
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.korvailoom.app.data.ProgressRepository
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
+import com.korvailoom.app.domain.engine.FreeWeaveEngine
 import com.korvailoom.app.ui.canvas.RevealStage
 import com.korvailoom.app.ui.navigation.KorvaiRoute
 import kotlinx.coroutines.Dispatchers
@@ -192,5 +193,42 @@ class KorvaiViewModelTest {
         vm.onToggleHaptics()
         advanceUntilIdle()
         assertTrue(vm.hapticsEnabled.value)
+    }
+
+    @Test
+    fun test_sound_toggle_and_free_weave_navigation_and_crud() = runTest(testDispatcher) {
+        val dsScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+        val repo = createRepo(dsScope, "vm_free_weave")
+        val vm = KorvaiViewModel(repo)
+        advanceUntilIdle()
+
+        assertTrue(vm.soundEnabled.value)
+        vm.onToggleSound()
+        advanceUntilIdle()
+        assertFalse(vm.soundEnabled.value)
+
+        // Free-Weave from Home navigates back to Home
+        vm.openFreeWeave()
+        assertEquals(KorvaiRoute.FreeWeave(), vm.currentRoute.value)
+        assertTrue(vm.navigateBack())
+        assertEquals(KorvaiRoute.Home, vm.currentRoute.value)
+
+        // Save custom weave and verify persistence
+        val snap = FreeWeaveEngine.toWovenSnapshot(FreeWeaveEngine.initialState(5))
+        val saved = vm.saveCustomWeave("My Peacock Motif", snap)
+        advanceUntilIdle()
+        assertEquals(1, vm.progress.value.customWeaves.size)
+        assertEquals(saved.id, vm.progress.value.customWeaves.first().id)
+
+        // Editing from PattuPetti returns to PattuPetti on back
+        vm.openFreeWeave(editWeaveId = saved.id, returnToPattuPetti = true)
+        assertEquals(KorvaiRoute.FreeWeave(saved.id, returnToPattuPetti = true), vm.currentRoute.value)
+        assertTrue(vm.navigateBack())
+        assertEquals(KorvaiRoute.PattuPetti, vm.currentRoute.value)
+
+        // Deleting removes custom weave
+        vm.deleteCustomWeave(saved.id)
+        advanceUntilIdle()
+        assertTrue(vm.progress.value.customWeaves.isEmpty())
     }
 }

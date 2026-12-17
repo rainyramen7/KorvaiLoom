@@ -1,7 +1,9 @@
 package com.korvailoom.app.ui.share
 
 import com.korvailoom.app.data.ProgressRepository
+import com.korvailoom.app.domain.model.LoomVolume
 import com.korvailoom.app.domain.model.SareeChapter
+import com.korvailoom.app.domain.model.WovenSnapshot
 
 data class ShareCardLayout(
     val width: Int,
@@ -28,6 +30,27 @@ object SareeShareCardSpec {
     fun formatSignatureLine(weaverName: String): String {
         val cleaned = weaverName.trim().take(ProgressRepository.MAX_WEAVER_NAME_LENGTH)
         return if (cleaned.isEmpty()) "Handwoven on Korvai Loom" else "Woven by $cleaned"
+    }
+
+    const val CUSTOM_WEAVE_EYEBROW = "SONDHA NESAVU · CUSTOM WEAVE"
+
+    fun customWeaveShareChapter(id: String, title: String): SareeChapter {
+        val cleaned = title.trim().take(ProgressRepository.MAX_CUSTOM_TITLE_LENGTH)
+            .ifEmpty { ProgressRepository.DEFAULT_CUSTOM_TITLE }
+        return SareeChapter(
+            id = id,
+            index = 0,
+            volume = LoomVolume.FOUNDATIONS,
+            tamilName = "சொந்த நெசவு",
+            englishName = cleaned,
+            subtitle = "Custom Kanchipuram Border",
+            bands = emptyList()
+        )
+    }
+
+    fun formatCustomWeaveColophon(snapshot: WovenSnapshot): String {
+        val repeatLabel = if (snapshot.mirrorRepeat) "Mirrored Repeat" else "Classic Repeat"
+        return "${snapshot.gridSize}×${snapshot.gridSize} Custom Motif · $repeatLabel"
     }
 
     fun formatMotifColophon(saree: SareeChapter): String {

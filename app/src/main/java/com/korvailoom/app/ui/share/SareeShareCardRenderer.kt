@@ -44,7 +44,9 @@ object SareeShareCardRenderer {
         saree: SareeChapter,
         bands: List<WovenSnapshot>,
         weaverName: String,
-        scale: Float = 1f
+        scale: Float = 1f,
+        headerEyebrow: String? = null,
+        customColophon: String? = null
     ): Bitmap {
         val safeScale = scale.coerceIn(0.25f, 1f)
         val layout = SareeShareCardSpec.computeLayout(bands.size.coerceAtLeast(1), scale = 1f)
@@ -106,7 +108,7 @@ object SareeShareCardRenderer {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
         canvas.drawText(
-            "${saree.volume.englishName.uppercase()} · SAREE ${saree.index + 1} OF 10",
+            headerEyebrow ?: "${saree.volume.englishName.uppercase()} · SAREE ${saree.index + 1} OF 10",
             cx,
             116f,
             volumePaint
@@ -120,13 +122,21 @@ object SareeShareCardRenderer {
         }
         canvas.drawText(saree.tamilName, cx, 174f, tamilPaint)
 
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_INK
             textAlign = Paint.Align.CENTER
             textSize = 56f
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         }
-        canvas.drawText(saree.englishName, cx, 236f, titlePaint)
+        drawFittedCenteredText(
+            canvas = canvas,
+            text = saree.englishName,
+            cx = cx,
+            baselineY = 236f,
+            maxWidth = maxTextWidth,
+            minTextSize = 32f,
+            paint = titlePaint
+        )
 
         // 4. Woven Saree Cloth Frame (rosewood top loom rod + 5 exact woven bands + zari dividers)
         val rodRect = RectF(layout.clothLeft - 14f, layout.clothTop - 16f, layout.clothRight + 14f, layout.clothTop)
@@ -213,7 +223,7 @@ object SareeShareCardRenderer {
         }
         drawFittedCenteredText(
             canvas = canvas,
-            text = SareeShareCardSpec.formatMotifColophon(saree),
+            text = customColophon ?: SareeShareCardSpec.formatMotifColophon(saree),
             cx = cx,
             baselineY = colophonY,
             maxWidth = maxTextWidth,
@@ -464,10 +474,19 @@ object SareeShareCardRenderer {
         context: Context,
         saree: SareeChapter,
         bands: List<WovenSnapshot>,
-        weaverName: String
+        weaverName: String,
+        headerEyebrow: String? = null,
+        customColophon: String? = null
     ) {
         val bitmap = withContext(Dispatchers.Default) {
-            renderBitmap(saree = saree, bands = bands, weaverName = weaverName, scale = 1f)
+            renderBitmap(
+                saree = saree,
+                bands = bands,
+                weaverName = weaverName,
+                scale = 1f,
+                headerEyebrow = headerEyebrow,
+                customColophon = customColophon
+            )
         }
         val imageFile = try {
             withContext(Dispatchers.IO) {
