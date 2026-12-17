@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -73,31 +73,40 @@ fun ShareSareeSheet(
     var nameInput by remember(saree.id) { mutableStateOf(initialWeaverName) }
     var previewBitmap by remember(saree.id) { mutableStateOf<Bitmap?>(null) }
     var isSharing by remember { mutableStateOf(false) }
+    var shareError by remember { mutableStateOf<String?>(null) }
+    var hasRenderedOnce by remember(saree.id) { mutableStateOf(false) }
 
-    // Render pixel-identical preview off the main thread and debounce persistence gently while typing
+    // Render crisp half-scale preview (540x675, 4x less RAM) immediately on open, debounced while typing
     LaunchedEffect(saree.id, bands, nameInput) {
-        delay(150)
-        onUpdateWeaverName(nameInput)
+        if (hasRenderedOnce) {
+            delay(150)
+            onUpdateWeaverName(nameInput)
+        }
         val rendered = withContext(Dispatchers.Default) {
             SareeShareCardRenderer.renderBitmap(
                 saree = saree,
                 bands = bands,
-                weaverName = nameInput
+                weaverName = nameInput,
+                scale = 0.5f
             )
         }
         previewBitmap = rendered
+        hasRenderedOnce = true
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            onUpdateWeaverName(nameInput)
+            onDismiss()
+        },
         sheetState = sheetState,
         containerColor = KorvaiColors.CardSurface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -131,9 +140,10 @@ fun ShareSareeSheet(
                     .aspectRatio(4f / 5f)
             ) {
                 val bmp = previewBitmap
-                if (bmp != null && !bmp.isRecycled) {
+                val imageBitmap = remember(bmp) { bmp?.takeUnless { it.isRecycled }?.asImageBitmap() }
+                if (imageBitmap != null) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = imageBitmap,
                         contentDescription = "Heirloom share card preview for ${saree.englishName}",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -154,7 +164,8 @@ fun ShareSareeSheet(
             OutlinedTextField(
                 value = nameInput,
                 onValueChange = { raw ->
-                    nameInput = raw.replace("\n", "").take(ProgressRepository.MAX_WEAVER_NAME_LENGTH)
+                    nameInput = raw.replace(Regex("[\\r\\n\\t]"), " ").take(ProgressRepository.MAX_WEAVER_NAME_LENGTH)
+                    shareError = null
                 },
                 label = { Text("Weaver's signature (optional)") },
                 placeholder = { Text("e.g. Ganesh") },
@@ -169,6 +180,14 @@ fun ShareSareeSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            shareError?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -180,6 +199,7 @@ fun ShareSareeSheet(
                     onClick = {
                         if (isSharing) return@Button
                         isSharing = true
+                        shareError = null
                         onUpdateWeaverName(nameInput)
                         scope.launch {
                             try {
@@ -189,6 +209,8 @@ fun ShareSareeSheet(
                                     bands = bands,
                                     weaverName = nameInput
                                 )
+                            } catch (_: Exception) {
+                                shareError = "Could not open share sheet on this device."
                             } finally {
                                 isSharing = false
                             }

@@ -34,5 +34,19 @@ class SareeShareCardSpecTest {
         assertTrue(layout.clothLeft > 40f && layout.clothRight < 1040f)
         assertTrue(layout.clothTop > 220f && layout.clothBottom + layout.fringeHeight < 1080f)
         assertTrue(layout.bandHeight > 100f)
+
+        val half = SareeShareCardSpec.computeLayout(scale = 0.5f)
+        assertEquals(540, half.width)
+        assertEquals(675, half.height)
+    }
+
+    @Test
+    fun test_fitted_text_size_scales_down_long_lines_within_bounds() {
+        // Fits comfortably: keep base size
+        assertEquals(38f, SareeShareCardSpec.computeFittedTextSize(600f, 920f, 38f, 20f), 0.01f)
+        // Overflows maxWidth (e.g. 1200px measured vs 900px max): scales proportionally to 28.5f
+        assertEquals(28.5f, SareeShareCardSpec.computeFittedTextSize(1200f, 900f, 38f, 20f), 0.01f)
+        // Extreme overflow: clamps cleanly at minSize floor
+        assertEquals(20f, SareeShareCardSpec.computeFittedTextSize(3000f, 900f, 38f, 20f), 0.01f)
     }
 }

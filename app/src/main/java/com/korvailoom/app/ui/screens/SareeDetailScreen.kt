@@ -301,9 +301,10 @@ fun SareeDetailScreen(
     }
 
     if (showShareSheet && isComplete) {
+        val completedBands = remember(bandSnapshots) { bandSnapshots.filterNotNull() }
         ShareSareeSheet(
             saree = saree,
-            bands = bandSnapshots.filterNotNull(),
+            bands = completedBands,
             initialWeaverName = progress.weaverName,
             onUpdateWeaverName = onUpdateWeaverName,
             onDismiss = { showShareSheet = false }

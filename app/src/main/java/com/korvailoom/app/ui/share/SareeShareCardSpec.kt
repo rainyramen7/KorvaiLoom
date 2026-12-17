@@ -42,22 +42,35 @@ object SareeShareCardSpec {
         return "korvai_$sanitized.png"
     }
 
-    fun computeLayout(bandCount: Int = 5): ShareCardLayout {
+    fun computeFittedTextSize(
+        measuredWidth: Float,
+        maxWidth: Float,
+        baseSize: Float,
+        minSize: Float
+    ): Float {
+        if (measuredWidth <= 0f || maxWidth <= 0f || measuredWidth <= maxWidth) return baseSize
+        return (baseSize * (maxWidth / measuredWidth)).coerceAtLeast(minSize)
+    }
+
+    fun computeLayout(bandCount: Int = 5, scale: Float = 1f): ShareCardLayout {
         val safeBands = bandCount.coerceAtLeast(1)
-        val outerInset = 36f
-        val innerInset = 50f
-        val clothLeft = 88f
-        val clothRight = CARD_WIDTH - 88f
-        val clothTop = 278f
-        val clothBottom = 978f
-        val zariDividerH = 10f
+        val s = scale.coerceIn(0.25f, 1f)
+        val width = (CARD_WIDTH * s).toInt()
+        val height = (CARD_HEIGHT * s).toInt()
+        val outerInset = 36f * s
+        val innerInset = 50f * s
+        val clothLeft = 88f * s
+        val clothRight = width - 88f * s
+        val clothTop = 278f * s
+        val clothBottom = 978f * s
+        val zariDividerH = 10f * s
         val totalDividers = (safeBands + 1) * zariDividerH
         val bandH = (clothBottom - clothTop - totalDividers) / safeBands
-        val fringeH = 54f
+        val fringeH = 54f * s
 
         return ShareCardLayout(
-            width = CARD_WIDTH,
-            height = CARD_HEIGHT,
+            width = width,
+            height = height,
             outerInset = outerInset,
             innerInset = innerInset,
             clothLeft = clothLeft,

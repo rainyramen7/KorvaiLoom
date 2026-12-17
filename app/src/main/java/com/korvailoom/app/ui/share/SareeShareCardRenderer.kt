@@ -1,7 +1,9 @@
 package com.korvailoom.app.ui.share
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -12,6 +14,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
 import androidx.core.content.FileProvider
 import com.korvailoom.app.domain.model.SareeChapter
 import com.korvailoom.app.domain.model.SilkColor
@@ -21,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -38,12 +43,22 @@ object SareeShareCardRenderer {
     fun renderBitmap(
         saree: SareeChapter,
         bands: List<WovenSnapshot>,
-        weaverName: String
+        weaverName: String,
+        scale: Float = 1f
     ): Bitmap {
-        val layout = SareeShareCardSpec.computeLayout(bands.size.coerceAtLeast(1))
-        val bitmap = Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
+        val safeScale = scale.coerceIn(0.25f, 1f)
+        val layout = SareeShareCardSpec.computeLayout(bands.size.coerceAtLeast(1), scale = 1f)
+        val bitmap = Bitmap.createBitmap(
+            (layout.width * safeScale).toInt(),
+            (layout.height * safeScale).toInt(),
+            Bitmap.Config.ARGB_8888
+        )
         val canvas = Canvas(bitmap)
+        if (safeScale != 1f) {
+            canvas.scale(safeScale, safeScale)
+        }
         val cx = layout.width / 2f
+        val maxTextWidth = layout.width - layout.innerInset * 2f - 48f
 
         // 1. Warm khadi-ivory parchment backdrop + fine paper grain
         canvas.drawColor(COLOR_PARCHMENT)
@@ -188,15 +203,23 @@ object SareeShareCardRenderer {
         // 5. Woven Silk Pallu Tassel Fringe hanging cleanly beneath the bottom Zari selvedge
         drawPalluFringe(canvas, layout, bands.lastOrNull())
 
-        // 6. Five-Motif Tamil Colophon
+        // 6. Five-Motif Tamil Colophon (fitted safely inside inner kolam frame)
         val colophonY = layout.clothBottom + layout.fringeHeight + 54f
-        val colophonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val colophonPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_MUTED
             textAlign = Paint.Align.CENTER
             textSize = 26f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
-        canvas.drawText(SareeShareCardSpec.formatMotifColophon(saree), cx, colophonY, colophonPaint)
+        drawFittedCenteredText(
+            canvas = canvas,
+            text = SareeShareCardSpec.formatMotifColophon(saree),
+            cx = cx,
+            baselineY = colophonY,
+            maxWidth = maxTextWidth,
+            minTextSize = 17f,
+            paint = colophonPaint
+        )
 
         // 7. Ornamental Gold Divider Flourish
         val flourishY = colophonY + 46f
@@ -208,15 +231,23 @@ object SareeShareCardRenderer {
         canvas.drawLine(cx + 26f, flourishY, cx + 210f, flourishY, linePaint)
         drawSmallDiamond(canvas, cx, flourishY, 10f, COLOR_ZARI_ACCENT)
 
-        // 8. Weaver's Signature Line
+        // 8. Weaver's Signature Line (fitted & ellipsized safely for long names/Tamil/emojis)
         val signatureY = flourishY + 66f
-        val signaturePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val signaturePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_INK
             textAlign = Paint.Align.CENTER
             textSize = 38f
             typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
         }
-        canvas.drawText(SareeShareCardSpec.formatSignatureLine(weaverName), cx, signatureY, signaturePaint)
+        drawFittedCenteredText(
+            canvas = canvas,
+            text = SareeShareCardSpec.formatSignatureLine(weaverName),
+            cx = cx,
+            baselineY = signatureY,
+            maxWidth = maxTextWidth,
+            minTextSize = 22f,
+            paint = signaturePaint
+        )
 
         // 9. Quiet Studio Colophon Mark
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -394,24 +425,62 @@ object SareeShareCardRenderer {
         canvas.drawLine(layout.clothLeft, fringeBottom + 2f, layout.clothRight, fringeBottom + 2f, tipPaint)
     }
 
+    private fun drawFittedCenteredText(
+        canvas: Canvas,
+        text: String,
+        cx: Float,
+        baselineY: Float,
+        maxWidth: Float,
+        minTextSize: Float,
+        paint: TextPaint
+    ) {
+        val baseSize = paint.textSize
+        val measured = paint.measureText(text)
+        val fittedSize = SareeShareCardSpec.computeFittedTextSize(
+            measuredWidth = measured,
+            maxWidth = maxWidth,
+            baseSize = baseSize,
+            minSize = minTextSize
+        )
+        paint.textSize = fittedSize
+        val safeText = if (paint.measureText(text) > maxWidth) {
+            TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString()
+        } else {
+            text
+        }
+        canvas.drawText(safeText, cx, baselineY, paint)
+    }
+
+    private fun findActivity(context: Context): Activity? {
+        var ctx = context
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) return ctx
+            ctx = ctx.baseContext
+        }
+        return null
+    }
+
     suspend fun exportAndShare(
         context: Context,
         saree: SareeChapter,
         bands: List<WovenSnapshot>,
         weaverName: String
     ) {
-        val imageFile = withContext(Dispatchers.Default) {
-            val bitmap = renderBitmap(saree = saree, bands = bands, weaverName = weaverName)
-            try {
+        val bitmap = withContext(Dispatchers.Default) {
+            renderBitmap(saree = saree, bands = bands, weaverName = weaverName, scale = 1f)
+        }
+        val imageFile = try {
+            withContext(Dispatchers.IO) {
                 val dir = File(context.cacheDir, "shared_sarees").apply { mkdirs() }
                 val outFile = File(dir, SareeShareCardSpec.safeShareFileName(saree.id))
-                FileOutputStream(outFile).use { stream ->
+                val ok = FileOutputStream(outFile).use { stream ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
                 }
+                if (!ok) throw IOException("Failed to encode heirloom saree PNG")
                 outFile
-            } finally {
-                bitmap.recycle()
             }
+        } finally {
+            bitmap.recycle()
         }
 
         withContext(Dispatchers.Main) {
@@ -429,7 +498,10 @@ object SareeShareCardRenderer {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             val chooser = Intent.createChooser(sendIntent, "Share ${saree.englishName}").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (findActivity(context) == null) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             }
             context.startActivity(chooser)
         }

@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.korvailoom.app.data.UserProgress
@@ -455,26 +456,31 @@ private fun VolumeSectionHeader(volume: LoomVolume) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "$numeral · ${volume.tamilName}",
                 style = MaterialTheme.typography.labelSmall,
                 color = KorvaiColors.ZariAccent,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = volume.englishName,
                 style = MaterialTheme.typography.titleSmall,
-                color = KorvaiColors.PrimaryInk
+                color = KorvaiColors.PrimaryInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Text(
             text = volume.difficultyLabel,
             style = MaterialTheme.typography.labelSmall,
-            color = KorvaiColors.MutedInk
+            color = KorvaiColors.MutedInk,
+            maxLines = 1
         )
     }
 }
