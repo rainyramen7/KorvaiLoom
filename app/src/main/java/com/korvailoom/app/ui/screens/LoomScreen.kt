@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import com.korvailoom.app.audio.KorvaiSoundEngine
 import com.korvailoom.app.domain.engine.KorvaiLoomEngine
 import com.korvailoom.app.domain.model.GridCell
 import com.korvailoom.app.ui.canvas.LoomCanvas
@@ -59,6 +60,8 @@ import com.korvailoom.app.ui.theme.atelierParchmentBackground
 fun LoomScreen(
     uiState: LoomUiState,
     hapticsEnabled: Boolean,
+    soundEnabled: Boolean = true,
+    soundEngine: KorvaiSoundEngine? = null,
     onBack: () -> Unit,
     onBeginDrag: (GridCell) -> Unit,
     onStepDrag: (GridCell) -> Unit,
@@ -69,6 +72,7 @@ fun LoomScreen(
     onHint: () -> Unit,
     onReset: () -> Unit,
     onToggleHaptics: () -> Unit,
+    onToggleSound: () -> Unit = {},
     onWeaveAgain: () -> Unit,
     onNextBand: (String) -> Unit,
     onViewCompletedSaree: (String) -> Unit
@@ -81,22 +85,47 @@ fun LoomScreen(
             KorvaiLoomEngine.isPathComplete(level, color, uiState.loomState.paths[color].orEmpty())
         }
     }
-    val hasAnyPath = remember(uiState.loomState.paths) {
-        uiState.loomState.paths.values.any { it.isNotEmpty() }
+    val totalPathSteps = remember(uiState.loomState.paths) {
+        uiState.loomState.paths.values.sumOf { it.size }
     }
+    val hasAnyPath = totalPathSteps > 0
     var lastCompletedCount by remember(level.id) { mutableIntStateOf(0) }
+    var lastPathSteps by remember(level.id) { mutableIntStateOf(0) }
 
-    // Tactile haptic feedback when a silk shuttle locks or the wooden reed beats down
+    // Tactile haptic + subtle Carnatic Mohanam chime when a silk shuttle locks
     LaunchedEffect(completedShuttles) {
-        if (hapticsEnabled && completedShuttles > lastCompletedCount && uiState.revealStage == RevealStage.PLAYING) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (completedShuttles > lastCompletedCount && uiState.revealStage == RevealStage.PLAYING) {
+            if (hapticsEnabled) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            if (soundEnabled) {
+                soundEngine?.playShuttleConnect(completedShuttles - 1)
+            }
         }
         lastCompletedCount = completedShuttles
     }
 
+    // Soft wooden shuttle glide tick as silk steps into a new cell
+    LaunchedEffect(totalPathSteps) {
+        if (totalPathSteps > lastPathSteps && uiState.revealStage == RevealStage.PLAYING && uiState.loomState.activeColor != null) {
+            if (soundEnabled) {
+                soundEngine?.playShuttleTick()
+            }
+        }
+        lastPathSteps = totalPathSteps
+    }
+
+    // Wooden reed beat-up thud + Mohanam border bloom chord on solve reveal
     LaunchedEffect(uiState.revealStage) {
-        if (hapticsEnabled && uiState.revealStage == RevealStage.BEAT_UP) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        when (uiState.revealStage) {
+            RevealStage.BEAT_UP -> {
+                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (soundEnabled) soundEngine?.playReedBeatUp()
+            }
+            RevealStage.TILING -> {
+                if (soundEnabled) soundEngine?.playBorderBloom()
+            }
+            else -> Unit
         }
     }
 
@@ -156,19 +185,41 @@ fun LoomScreen(
                     )
                 }
 
-                Surface(
-                    onClick = onToggleHaptics,
-                    shape = RoundedCornerShape(20.dp),
-                    color = KorvaiColors.CardSurface,
-                    border = BorderStroke(1.dp, KorvaiColors.HairlineBorder)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (hapticsEnabled) "Tactile" else "Silent",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (hapticsEnabled) KorvaiColors.PrimaryInk else KorvaiColors.MutedInk,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                    )
+                    Surface(
+                        onClick = onToggleSound,
+                        shape = RoundedCornerShape(20.dp),
+                        color = KorvaiColors.CardSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (soundEnabled) KorvaiColors.ZariAccent.copy(alpha = 0.5f) else KorvaiColors.HairlineBorder
+                        )
+                    ) {
+                        Text(
+                            text = if (soundEnabled) "♫" else "×",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (soundEnabled) KorvaiColors.ZariAccent else KorvaiColors.MutedInk,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = onToggleHaptics,
+                        shape = RoundedCornerShape(20.dp),
+                        color = KorvaiColors.CardSurface,
+                        border = BorderStroke(1.dp, KorvaiColors.HairlineBorder)
+                    ) {
+                        Text(
+                            text = if (hapticsEnabled) "Tactile" else "Off",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hapticsEnabled) KorvaiColors.PrimaryInk else KorvaiColors.MutedInk,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
+                        )
+                    }
                 }
             }
 

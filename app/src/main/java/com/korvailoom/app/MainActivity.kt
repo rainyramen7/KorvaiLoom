@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.korvailoom.app.audio.KorvaiSoundEngine
 import com.korvailoom.app.data.ProgressRepository
 import com.korvailoom.app.domain.catalog.PuzzleCatalog
 import com.korvailoom.app.ui.navigation.KorvaiRoute
@@ -24,6 +25,8 @@ import com.korvailoom.app.ui.state.KorvaiViewModel
 import com.korvailoom.app.ui.theme.KorvaiTheme
 
 class MainActivity : ComponentActivity() {
+    private var soundEngine: KorvaiSoundEngine? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -37,18 +40,28 @@ class MainActivity : ComponentActivity() {
             )
         )
         val repository = ProgressRepository.create(applicationContext)
+        val audio = KorvaiSoundEngine().also { soundEngine = it }
         setContent {
             KorvaiTheme {
                 val factory = remember(repository) { KorvaiViewModel.Factory(repository) }
                 val vm: KorvaiViewModel = viewModel(factory = factory)
-                KorvaiApp(vm)
+                KorvaiApp(vm, audio)
             }
         }
+    }
+
+    override fun onDestroy() {
+        soundEngine?.release()
+        soundEngine = null
+        super.onDestroy()
     }
 }
 
 @Composable
-private fun KorvaiApp(viewModel: KorvaiViewModel) {
+private fun KorvaiApp(
+    viewModel: KorvaiViewModel,
+    soundEngine: KorvaiSoundEngine
+) {
     val route by viewModel.currentRoute.collectAsStateWithLifecycle()
 
     val onNavigateBack = remember(viewModel) { { viewModel.navigateBack(); Unit } }
@@ -98,11 +111,14 @@ private fun KorvaiApp(viewModel: KorvaiViewModel) {
             is KorvaiRoute.Loom -> {
                 val activeLoom by viewModel.loomUi.collectAsStateWithLifecycle()
                 val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
+                val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
                 val loom = activeLoom
                 if (loom != null) {
                     LoomScreen(
                         uiState = loom,
                         hapticsEnabled = hapticsEnabled,
+                        soundEnabled = soundEnabled,
+                        soundEngine = soundEngine,
                         onBack = onNavigateBack,
                         onBeginDrag = viewModel::onBeginDrag,
                         onStepDrag = viewModel::onStepDrag,
@@ -113,6 +129,7 @@ private fun KorvaiApp(viewModel: KorvaiViewModel) {
                         onHint = viewModel::onHint,
                         onReset = viewModel::onReset,
                         onToggleHaptics = viewModel::onToggleHaptics,
+                        onToggleSound = viewModel::onToggleSound,
                         onWeaveAgain = viewModel::onWeaveAgain,
                         onNextBand = onOpenLevel,
                         onViewCompletedSaree = onViewCompletedSaree

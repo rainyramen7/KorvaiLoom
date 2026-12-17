@@ -52,6 +52,15 @@ class KorvaiViewModel(
             initialValue = true
         )
 
+    val soundEnabled: StateFlow<Boolean> = progress
+        .map { it.soundEnabled }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = true
+        )
+
     private val _currentRoute = MutableStateFlow<KorvaiRoute>(KorvaiRoute.Home)
     val currentRoute: StateFlow<KorvaiRoute> = _currentRoute.asStateFlow()
 
@@ -194,6 +203,11 @@ class KorvaiViewModel(
     fun onToggleHaptics() {
         val next = !progress.value.hapticsEnabled
         viewModelScope.launch { repository.setHapticsEnabled(next) }
+    }
+
+    fun onToggleSound() {
+        val next = !progress.value.soundEnabled
+        viewModelScope.launch { repository.setSoundEnabled(next) }
     }
 
     fun onUpdateWeaverName(name: String) {
