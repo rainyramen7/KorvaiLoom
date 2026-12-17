@@ -37,18 +37,17 @@ import androidx.compose.ui.unit.dp
 import com.korvailoom.app.domain.model.SilkColor
 import com.korvailoom.app.domain.model.WovenCell
 import com.korvailoom.app.domain.model.WovenSnapshot
+import com.korvailoom.app.ui.sensor.TiltLightSensorState
 import com.korvailoom.app.ui.sensor.TiltShimmerMath
-import com.korvailoom.app.ui.sensor.rememberTiltOffsetState
+import com.korvailoom.app.ui.sensor.rememberTiltLightSensorState
 import com.korvailoom.app.ui.theme.KorvaiColors
 import com.korvailoom.app.ui.theme.KorvaiTheme
 import com.korvailoom.app.ui.theme.baseColor
 import com.korvailoom.app.ui.theme.highlightColor
 import com.korvailoom.app.ui.theme.shadowColor
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.sin
 
 internal enum class TileDetailBucket {
     COMPACT,
@@ -268,13 +267,26 @@ object WovenClothRenderer {
         SilkColor.Z.shadowColor()
     )
 
-    internal val SHIMMER_SWEEP_COLORS = listOf(
+    // Broad warm silk lustre band + crisp champagne-gold metallic specular blade
+    internal val SILK_LUSTRE_COLORS = listOf(
         Color.Transparent,
-        Color(0x33FFF8D2),
+        Color(0x36FFF6CC),
         Color.Transparent
     )
 
-    private val METALLIC_PULSE_COLOR = Color(0xFFFFF8CC)
+    internal val ZARI_CORE_SHEEN_COLORS = listOf(
+        Color.Transparent,
+        Color(0x58FFFCE3),
+        Color.Transparent
+    )
+
+    internal val ZARI_PIPING_GLINT_COLORS = listOf(
+        Color.Transparent,
+        Color(0xD6FFFCE3),
+        Color.Transparent
+    )
+
+    private val METALLIC_GLINT_COLOR = Color(0xFFFFFCE0)
     private val CENTER_TILE_DASH_EFFECT = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
     private val CENTER_TILE_BORDER_COLOR = Color(0xCCFFF2B3)
 
@@ -284,7 +296,9 @@ object WovenClothRenderer {
         tileSize: Float,
         mirrorX: Boolean,
         shimmerPhase: Float,
-        alpha: Float = 1f
+        alpha: Float = 1f,
+        beamCenterX: Float = topLeft.x + shimmerPhase * tileSize,
+        beamRadiusPx: Float = tileSize * 0.7f
     ) {
         val n = snapshot.gridSize
         if (n <= 0 || tileSize <= 0f || alpha <= 0f) return
@@ -312,23 +326,86 @@ object WovenClothRenderer {
             filterQuality = FilterQuality.Medium
         )
 
+        // Spatially-locked metallic Zari specular ignition: gold threads light up as the tilt beam crosses them
         val rows = cached.metallicRows
         if (rows.isNotEmpty()) {
             val cols = cached.metallicCols
             val cellSize = tileSize / n
+            val halfCell = cellSize * 0.5f
             val metallicSize = Size(cellSize + 0.5f, cellSize + 0.5f)
-            val phaseAngle = shimmerPhase * 2.0 * PI
             for (i in rows.indices) {
                 val cx = topLeft.x + cols[i] * cellSize
                 val cy = topLeft.y + rows[i] * cellSize
-                val pulse = ((sin(phaseAngle + (cx + cy) * 0.025) + 1.0) * 0.5).toFloat()
+                // Slight diagonal slant per row so light sweeps naturally across the woven motif
+                val slantedCellX = cx + halfCell + (rows[i] - n * 0.5f) * cellSize * 0.22f
+                val glint = TiltShimmerMath.metallicCellGlint(slantedCellX, beamCenterX, beamRadiusPx)
+                val glintAlpha = (0.05f + glint * 0.62f) * alpha
                 drawRect(
-                    color = METALLIC_PULSE_COLOR.copy(alpha = (0.10f + pulse * 0.22f) * alpha),
+                    color = METALLIC_GLINT_COLOR.copy(alpha = glintAlpha),
                     topLeft = Offset(cx, cy),
                     size = metallicSize
                 )
             }
         }
+    }
+
+    fun DrawScope.drawMetallicSheenOverlay(
+        bandRect: Rect,
+        lightPosition: Float,
+        alpha: Float = 1f
+    ) {
+        if (bandRect.width <= 0f || bandRect.height <= 0f || alpha <= 0f) return
+        val beamX = bandRect.left + lightPosition * bandRect.width
+        val slant = (bandRect.height * 0.38f).coerceIn(14f, 52f)
+
+        // Layer 1: Broad warm silk satin lustre
+        val broadHalfW = (bandRect.width * 0.28f).coerceAtLeast(48f)
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = SILK_LUSTRE_COLORS,
+                start = Offset(beamX - broadHalfW - slant * 0.5f, bandRect.top),
+                end = Offset(beamX + broadHalfW + slant * 0.5f, bandRect.bottom)
+            ),
+            topLeft = Offset(bandRect.left, bandRect.top),
+            size = Size(bandRect.width, bandRect.height),
+            alpha = alpha
+        )
+
+        // Layer 2: Crisp champagne-gold metallic specular blade
+        val coreHalfW = (bandRect.width * 0.11f).coerceAtLeast(22f)
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = ZARI_CORE_SHEEN_COLORS,
+                start = Offset(beamX - coreHalfW - slant, bandRect.top),
+                end = Offset(beamX + coreHalfW + slant, bandRect.bottom)
+            ),
+            topLeft = Offset(bandRect.left, bandRect.top),
+            size = Size(bandRect.width, bandRect.height),
+            alpha = alpha
+        )
+    }
+
+    fun DrawScope.drawZariPipingGlint(
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        lightPosition: Float,
+        alpha: Float = 1f
+    ) {
+        if (width <= 0f || height <= 0f || alpha <= 0f) return
+        val beamX = left + lightPosition * width
+        val halfW = (width * 0.15f).coerceAtLeast(26f)
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = ZARI_PIPING_GLINT_COLORS,
+                startX = beamX - halfW,
+                endX = beamX + halfW
+            ),
+            topLeft = Offset(left, top),
+            size = Size(width, height),
+            alpha = alpha
+        )
     }
 
     fun DrawScope.drawRepeatingBorderBand(
@@ -345,6 +422,8 @@ object WovenClothRenderer {
 
         val centerX = bandRect.left + (bandRect.width - tileSize) / 2f
         val tilesEachSide = ceil((bandRect.width / 2f) / tileSize).toInt() + 1
+        val beamX = bandRect.left + shimmerPhase * bandRect.width
+        val beamRadius = (bandRect.width * 0.22f).coerceAtLeast(tileSize * 0.55f)
 
         if (drawSelvedgePiping) {
             val pipingH = (tileSize * 0.07f).coerceIn(2.5.dp.toPx(), 5.5.dp.toPx())
@@ -358,11 +437,13 @@ object WovenClothRenderer {
                 topLeft = Offset(bandRect.left, bandRect.top - pipingH),
                 size = Size(bandRect.width, pipingH)
             )
+            drawZariPipingGlint(bandRect.left, bandRect.top - pipingH, bandRect.width, pipingH, shimmerPhase)
             drawRect(
                 brush = zariBrush,
                 topLeft = Offset(bandRect.left, bandRect.bottom),
                 size = Size(bandRect.width, pipingH)
             )
+            drawZariPipingGlint(bandRect.left, bandRect.bottom, bandRect.width, pipingH, shimmerPhase)
         }
 
         clipRect(
@@ -380,21 +461,16 @@ object WovenClothRenderer {
                     topLeft = Offset(tx, bandRect.top),
                     tileSize = tileSize,
                     mirrorX = mirror,
-                    shimmerPhase = shimmerPhase
+                    shimmerPhase = shimmerPhase,
+                    beamCenterX = beamX,
+                    beamRadiusPx = beamRadius
                 )
             }
 
-            // Gentle living diagonal metallic zari shimmer sweep
-            val sweepSpan = bandRect.width + 180f
-            val sweepX = bandRect.left - 90f + shimmerPhase * sweepSpan
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = SHIMMER_SWEEP_COLORS,
-                    start = Offset(sweepX - 55f, bandRect.top),
-                    end = Offset(sweepX + 55f, bandRect.bottom)
-                ),
-                topLeft = Offset(bandRect.left, bandRect.top),
-                size = Size(bandRect.width, bandRect.height)
+            // Dual-layer tilt-reactive diagonal metallic zari sheen
+            drawMetallicSheenOverlay(
+                bandRect = bandRect,
+                lightPosition = shimmerPhase
             )
         }
 
@@ -418,12 +494,19 @@ object WovenClothRenderer {
     )
 }
 
-private class TiltCombinedPhaseState(
-    private val ambient: State<Float>,
-    private val tilt: State<Float>
+private class TiltLightPhaseState(
+    private val breathOrFallback: State<Float>,
+    private val sensor: TiltLightSensorState
 ) : State<Float> {
     override val value: Float
-        get() = TiltShimmerMath.combinePhase(ambient.value, tilt.value)
+        get() = if (sensor.hasHardwareSensor.value) {
+            TiltShimmerMath.combineWithBreath(
+                lightPos = sensor.lightPosition.value,
+                breathPhase = breathOrFallback.value
+            )
+        } else {
+            breathOrFallback.value
+        }
 }
 
 @Composable
@@ -434,21 +517,21 @@ fun rememberShimmerPhaseState(
     tiltReactive: Boolean = true
 ): State<Float> {
     if (!enabled) {
-        return remember { mutableFloatStateOf(0f) }
+        return remember { mutableFloatStateOf(0.5f) }
     }
     val infiniteTransition = rememberInfiniteTransition(label = label)
     val ambientState = infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
+        initialValue = if (tiltReactive) 0.08f else 0f,
+        targetValue = if (tiltReactive) 0.92f else 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = durationMillis, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+            repeatMode = if (tiltReactive) RepeatMode.Reverse else RepeatMode.Restart
         ),
         label = "${label}Phase"
     )
     if (!tiltReactive) return ambientState
-    val tiltState = rememberTiltOffsetState(enabled = true)
-    return remember(ambientState, tiltState) { TiltCombinedPhaseState(ambientState, tiltState) }
+    val tiltSensor = rememberTiltLightSensorState(enabled = true)
+    return remember(ambientState, tiltSensor) { TiltLightPhaseState(ambientState, tiltSensor) }
 }
 
 @Composable
@@ -553,20 +636,27 @@ fun StackedSareePreview(
 
             onDrawBehind {
                 // Avoid reading shimmer state at all when no bands are woven yet
-                val shimmerPhase = if (hasAnyWoven) phaseProvider() else 0f
+                val shimmerPhase = if (hasAnyWoven) phaseProvider() else 0.5f
 
                 var y = 0f
                 drawRect(brush = zariBrush, topLeft = Offset(0f, y), size = dividerSize)
+                if (hasAnyWoven) {
+                    with(WovenClothRenderer) {
+                        drawZariPipingGlint(0f, y, size.width, zariDividerH, shimmerPhase)
+                    }
+                }
                 y += zariDividerH
 
                 for (i in 0 until count) {
                     val snap = bands.getOrNull(i)
+                    // Coherent diagonal light sheet across all 5 saree bands (clamped, never modulo-wrapped)
+                    val bandLight = (shimmerPhase + (i - (count - 1) * 0.5f) * 0.045f).coerceIn(0f, 1f)
                     if (snap != null) {
                         with(WovenClothRenderer) {
                             drawRepeatingBorderBand(
                                 snapshot = snap,
                                 bandRect = bandRects[i],
-                                shimmerPhase = (shimmerPhase + i * 0.14f) % 1f,
+                                shimmerPhase = bandLight,
                                 highlightCenterTile = false,
                                 drawSelvedgePiping = false
                             )
@@ -587,6 +677,11 @@ fun StackedSareePreview(
                     }
                     y += bandH
                     drawRect(brush = zariBrush, topLeft = Offset(0f, y), size = dividerSize)
+                    if (hasAnyWoven) {
+                        with(WovenClothRenderer) {
+                            drawZariPipingGlint(0f, y, size.width, zariDividerH, bandLight)
+                        }
+                    }
                     y += zariDividerH
                 }
             }

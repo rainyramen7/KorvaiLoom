@@ -104,12 +104,6 @@ private val REED_GRADIENT_COLORS = listOf(
     KorvaiColors.RosewoodDark
 )
 
-private val TILING_SWEEP_COLORS = listOf(
-    Color.Transparent,
-    Color(0x36FFF8D2),
-    Color.Transparent
-)
-
 private val FRAME_SHADOW_COLOR = Color(0x302B140B)
 private val FRAME_BEVEL_COLOR = Color(0x38FFF1CC)
 private val FRAME_TICK_COLOR = Color(0x99F5EFE3)
@@ -1017,16 +1011,24 @@ private fun DrawScope.drawContinuousTilingReveal(
             size = Size(stripWidth, pipingH),
             alpha = selvedgeAlpha
         )
+        with(WovenClothRenderer) {
+            drawZariPipingGlint(stripLeft, centerY - pipingH, stripWidth, pipingH, shimmerPhase, alpha = selvedgeAlpha)
+        }
         drawRect(
             brush = staticCache.zariPipingBrush,
             topLeft = Offset(stripLeft, centerY + tileSize),
             size = Size(stripWidth, pipingH),
             alpha = selvedgeAlpha
         )
+        with(WovenClothRenderer) {
+            drawZariPipingGlint(stripLeft, centerY + tileSize, stripWidth, pipingH, shimmerPhase, alpha = selvedgeAlpha)
+        }
     }
 
     // Clip to border strip and smoothly unfurl identical/mirrored repeats of YOUR exact tile!
     val tilesEachSide = ceil((stripWidth / 2f) / endTileSize).toInt() + 1
+    val beamX = stripLeft + shimmerPhase * stripWidth
+    val beamRadius = (stripWidth * 0.22f).coerceAtLeast(tileSize * 0.55f)
     clipRect(
         left = stripLeft,
         top = centerY - 1f,
@@ -1046,7 +1048,9 @@ private fun DrawScope.drawContinuousTilingReveal(
                     tileSize = tileSize,
                     mirrorX = mirror,
                     shimmerPhase = shimmerPhase,
-                    alpha = repeatAlpha
+                    alpha = repeatAlpha,
+                    beamCenterX = beamX,
+                    beamRadiusPx = beamRadius
                 )
             }
         }
@@ -1058,21 +1062,21 @@ private fun DrawScope.drawContinuousTilingReveal(
                 topLeft = Offset(centerX, centerY),
                 tileSize = tileSize,
                 mirrorX = false,
-                shimmerPhase = shimmerPhase
+                shimmerPhase = shimmerPhase,
+                beamCenterX = beamX,
+                beamRadiusPx = beamRadius
             )
         }
 
         if (tileFraction > 0.6f) {
-            val sweepX = stripLeft - 80f + shimmerPhase * (stripWidth + 160f)
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = TILING_SWEEP_COLORS,
-                    start = Offset(sweepX - 55f, centerY),
-                    end = Offset(sweepX + 55f, centerY + tileSize)
-                ),
-                topLeft = Offset(stripLeft, centerY),
-                size = Size(stripWidth, tileSize)
-            )
+            val sheenAlpha = ((tileFraction - 0.6f) / 0.4f).coerceIn(0f, 1f)
+            with(WovenClothRenderer) {
+                drawMetallicSheenOverlay(
+                    bandRect = Rect(stripLeft, centerY, stripRight, centerY + tileSize),
+                    lightPosition = shimmerPhase,
+                    alpha = sheenAlpha
+                )
+            }
         }
     }
 

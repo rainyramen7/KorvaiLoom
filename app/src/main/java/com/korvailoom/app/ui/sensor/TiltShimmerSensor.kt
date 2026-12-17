@@ -7,27 +7,38 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
+@Stable
+class TiltLightSensorState(
+    val lightPosition: State<Float>,
+    val hasHardwareSensor: State<Boolean>
+)
+
 /**
- * Low-power, lifecycle-aware gravity tilt offset for metallic Zari shimmer.
- * Unregisters cleanly on ON_PAUSE and disposal to guarantee zero background battery drain.
- * Safe in previews and devices without gravity/accelerometer sensors (stays at 0f).
+ * Responsive, lifecycle-aware gravity tilt light position in [0.02f, 0.98f] for metallic Zari.
+ * Uses SENSOR_DELAY_GAME (~50Hz) with crisp low-pass smoothing so specular light tracks the user's
+ * hand smoothly without lag or jitter, and unregisters cleanly on ON_PAUSE and disposal.
  */
 @Composable
-fun rememberTiltOffsetState(enabled: Boolean): State<Float> {
-    val offsetState = remember { mutableFloatStateOf(0f) }
+fun rememberTiltLightSensorState(enabled: Boolean): TiltLightSensorState {
+    val lightState = remember { mutableFloatStateOf(0.5f) }
+    val hasSensorState = remember { mutableStateOf(false) }
+
     if (!enabled) {
-        if (offsetState.floatValue != 0f) {
-            offsetState.floatValue = 0f
+        if (lightState.floatValue != 0.5f) lightState.floatValue = 0.5f
+        if (hasSensorState.value) hasSensorState.value = false
+        return remember(lightState, hasSensorState) {
+            TiltLightSensorState(lightState, hasSensorState)
         }
-        return offsetState
     }
 
     val context = LocalContext.current
@@ -39,16 +50,24 @@ fun rememberTiltOffsetState(enabled: Boolean): State<Float> {
             ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
         if (sensorManager == null || sensor == null) {
+            hasSensorState.value = false
             onDispose {}
         } else {
-            var filtered = offsetState.floatValue
+            var filtered = lightState.floatValue
+            var initialized = false
             val listener = object : SensorEventListener {
                 override fun onSensorChanged(event: SensorEvent) {
                     val values = event.values
                     if (values.size < 2) return
-                    val target = TiltShimmerMath.gravityToTiltOffset(values[0], values[1])
-                    filtered = TiltShimmerMath.smooth(filtered, target, alpha = 0.14f)
-                    offsetState.floatValue = filtered
+                    val target = TiltShimmerMath.gravityToLightPosition(values[0], values[1])
+                    filtered = if (!initialized) {
+                        initialized = true
+                        target
+                    } else {
+                        TiltShimmerMath.smooth(filtered, target, alpha = 0.28f)
+                    }
+                    lightState.floatValue = filtered
+                    if (!hasSensorState.value) hasSensorState.value = true
                 }
 
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -60,8 +79,9 @@ fun rememberTiltOffsetState(enabled: Boolean): State<Float> {
                     registered = sensorManager.registerListener(
                         listener,
                         sensor,
-                        SensorManager.SENSOR_DELAY_UI
+                        SensorManager.SENSOR_DELAY_GAME
                     )
+                    if (registered) hasSensorState.value = true
                 }
             }
             fun unregister() {
@@ -91,5 +111,7 @@ fun rememberTiltOffsetState(enabled: Boolean): State<Float> {
         }
     }
 
-    return offsetState
+    return remember(lightState, hasSensorState) {
+        TiltLightSensorState(lightState, hasSensorState)
+    }
 }
