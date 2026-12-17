@@ -3,6 +3,7 @@ package com.korvailoom.app.domain.catalog
 import com.korvailoom.app.domain.engine.KorvaiLoomEngine
 import com.korvailoom.app.domain.model.Axis
 import com.korvailoom.app.domain.model.GridCell
+import com.korvailoom.app.domain.model.LoomVolume
 import com.korvailoom.app.domain.model.SilkColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,15 +14,20 @@ import org.junit.Test
 class PuzzleCatalogVerificationTest {
 
     @Test
-    fun test_catalog_structure_and_saree_progression() {
+    fun test_catalog_structure_volumes_and_saree_progression() {
         val sarees = PuzzleCatalog.sarees
-        assertEquals("Expected exactly 4 Kanchipuram Sarees", 4, sarees.size)
-        assertEquals("Expected exactly 20 total motif bands", 20, PuzzleCatalog.allLevels.size)
+        assertEquals("Expected exactly 10 Kanchipuram Sarees", 10, sarees.size)
+        assertEquals("Expected exactly 50 total motif bands", 50, PuzzleCatalog.allLevels.size)
 
         val sareeIds = sarees.map { it.id }.toSet()
-        assertEquals(4, sareeIds.size)
+        assertEquals(10, sareeIds.size)
         val levelIds = PuzzleCatalog.allLevels.map { it.id }.toSet()
-        assertEquals(20, levelIds.size)
+        assertEquals(50, levelIds.size)
+
+        // Exact 3-volume distribution: 3 Foundations, 4 Interlace, 3 Heirloom
+        assertEquals(3, PuzzleCatalog.sareesByVolume[LoomVolume.FOUNDATIONS]?.size)
+        assertEquals(4, PuzzleCatalog.sareesByVolume[LoomVolume.INTERLACE]?.size)
+        assertEquals(3, PuzzleCatalog.sareesByVolume[LoomVolume.HEIRLOOM]?.size)
 
         sarees.forEachIndexed { idx, saree ->
             assertEquals(idx, saree.index)
@@ -39,30 +45,27 @@ class PuzzleCatalogVerificationTest {
             assertEquals(saree, PuzzleCatalog.getSaree(saree.id))
         }
 
-        // Saree 1: 5x5, 4 core dyes, no crossings
-        val s1 = sarees[0]
-        assertTrue(s1.bands.all { it.gridSize == 5 && it.crossings.isEmpty() })
-        assertTrue(s1.bands.all { it.endpoints.keys.all { c -> c in setOf(SilkColor.C, SilkColor.P, SilkColor.T, SilkColor.Z) } })
+        // Volume I (Foundations): 5x5 -> 6x6, 0 crossings
+        val foundations = PuzzleCatalog.sareesByVolume[LoomVolume.FOUNDATIONS]!!
+        assertTrue(foundations.flatMap { it.bands }.all { it.gridSize in 5..6 && it.crossings.isEmpty() })
+        assertTrue(foundations.flatMap { it.bands }.any { SilkColor.E in it.endpoints.keys })
 
-        // Saree 2: 5x5 -> 6x6, 4 core dyes, no crossings, >= 3 mirrorRepeat
-        val s2 = sarees[1]
-        assertTrue(s2.bands.all { it.gridSize in 5..6 && it.crossings.isEmpty() })
-        assertTrue(s2.bands.all { it.endpoints.keys.all { c -> c in setOf(SilkColor.C, SilkColor.P, SilkColor.T, SilkColor.Z) } })
-        assertTrue(s2.bands.count { it.mirrorRepeat } >= 3)
+        // Volume II (Interlace): 6x6, 1..2 crossings each
+        val interlace = PuzzleCatalog.sareesByVolume[LoomVolume.INTERLACE]!!
+        assertTrue(interlace.flatMap { it.bands }.all { it.gridSize == 6 && it.crossings.size in 1..2 })
+        assertTrue(interlace.flatMap { it.bands }.any { SilkColor.K in it.endpoints.keys })
+        assertTrue(interlace.flatMap { it.bands }.any { SilkColor.B in it.endpoints.keys })
 
-        // Saree 3: 6x6, 1..2 crossings each, introduces SilkColor.K
-        val s3 = sarees[2]
-        assertTrue(s3.bands.all { it.gridSize == 6 && it.crossings.size in 1..2 })
-        assertTrue(s3.bands.any { SilkColor.K in it.endpoints.keys })
-
-        // Saree 4: 6x6 -> 7x7, 2..3 crossings each, introduces SilkColor.I
-        val s4 = sarees[3]
-        assertTrue(s4.bands.all { it.gridSize in 6..7 && it.crossings.size in 2..3 })
-        assertTrue(s4.bands.any { SilkColor.I in it.endpoints.keys })
+        // Volume III (Heirloom): 6x6 -> 7x7, 2..3 crossings each
+        val heirloom = PuzzleCatalog.sareesByVolume[LoomVolume.HEIRLOOM]!!
+        assertTrue(heirloom.flatMap { it.bands }.all { it.gridSize in 6..7 && it.crossings.size in 2..3 })
+        assertTrue(heirloom.flatMap { it.bands }.any { SilkColor.I in it.endpoints.keys })
+        assertTrue(heirloom.flatMap { it.bands }.any { SilkColor.A in it.endpoints.keys })
+        assertTrue(heirloom.flatMap { it.bands }.any { SilkColor.V in it.endpoints.keys })
     }
 
     @Test
-    fun test_all_20_levels_are_valid_and_engine_solvable() {
+    fun test_all_50_levels_are_valid_and_engine_solvable() {
         for (level in PuzzleCatalog.allLevels) {
             val n = level.gridSize
             assertEquals(
@@ -92,7 +95,6 @@ class PuzzleCatalogVerificationTest {
                 assertEquals("${level.id} $color must start at endpoint 1", e1, path.first())
                 assertEquals("${level.id} $color must end at endpoint 2", e2, path.last())
 
-                // Replay every single step through the real interactive engine!
                 val pre = state.paths
                 state = KorvaiLoomEngine.beginDrag(state, path.first())
                 for (i in 1 until path.size) {

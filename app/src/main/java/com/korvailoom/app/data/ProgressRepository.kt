@@ -22,7 +22,8 @@ private val Context.korvaiDataStore: DataStore<Preferences> by preferencesDataSt
 data class UserProgress(
     val solvedWeaves: Map<String, WovenSnapshot> = emptyMap(),
     val lastActiveSareeId: String = PuzzleCatalog.sarees.first().id,
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    val weaverName: String = ""
 ) {
     fun isBandUnlocked(saree: SareeChapter, bandIndex: Int): Boolean {
         if (bandIndex <= 0) return true
@@ -60,11 +61,13 @@ class ProgressRepository(private val dataStore: DataStore<Preferences>) {
             ?.takeIf { PuzzleCatalog.getSaree(it) != null }
             ?: PuzzleCatalog.sarees.first().id
         val haptics = prefs[KEY_HAPTICS_ENABLED] ?: true
+        val weaver = prefs[KEY_WEAVER_NAME].orEmpty()
 
         UserProgress(
             solvedWeaves = weaves,
             lastActiveSareeId = activeSaree,
-            hapticsEnabled = haptics
+            hapticsEnabled = haptics,
+            weaverName = weaver
         )
     }
 
@@ -132,9 +135,19 @@ class ProgressRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    suspend fun setWeaverName(name: String) {
+        val cleaned = name.trim().take(MAX_WEAVER_NAME_LENGTH)
+        dataStore.edit { prefs ->
+            if (prefs[KEY_WEAVER_NAME].orEmpty() == cleaned) return@edit
+            prefs[KEY_WEAVER_NAME] = cleaned
+        }
+    }
+
     companion object {
+        const val MAX_WEAVER_NAME_LENGTH = 32
         private val KEY_LAST_ACTIVE_SAREE = stringPreferencesKey("last_active_saree")
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        private val KEY_WEAVER_NAME = stringPreferencesKey("weaver_name")
         private val WEAVE_KEYS: List<Pair<String, Preferences.Key<String>>> =
             PuzzleCatalog.allLevels.map { it.id to stringPreferencesKey("weave_${it.id}") }
         private val WEAVE_KEY_BY_ID: Map<String, Preferences.Key<String>> = WEAVE_KEYS.toMap()

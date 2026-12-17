@@ -50,6 +50,34 @@ enum class SilkColor(
         baseHex = 0xFF253A6E,
         highlightHex = 0xFF5674B8,
         shadowHex = 0xFF111C3B
+    ),
+    E(
+        code = 'E',
+        displayName = "Pachai Emerald",
+        baseHex = 0xFF1B6B46,
+        highlightHex = 0xFF3DAA75,
+        shadowHex = 0xFF0D3B25
+    ),
+    A(
+        code = 'A',
+        displayName = "Arakku Maroon",
+        baseHex = 0xFF6E1423,
+        highlightHex = 0xFFA83246,
+        shadowHex = 0xFF3D0811
+    ),
+    V(
+        code = 'V',
+        displayName = "Vadamalli Magenta",
+        baseHex = 0xFF8F1D5E,
+        highlightHex = 0xFFCC4B93,
+        shadowHex = 0xFF4E0B32
+    ),
+    B(
+        code = 'B',
+        displayName = "Kathiripoo Aubergine",
+        baseHex = 0xFF4E2A63,
+        highlightHex = 0xFF8554A1,
+        shadowHex = 0xFF291336
     );
 
     companion object {
@@ -60,6 +88,10 @@ enum class SilkColor(
             'Z' -> Z
             'K' -> K
             'I' -> I
+            'E' -> E
+            'A' -> A
+            'V' -> V
+            'B' -> B
             else -> null
         }
     }

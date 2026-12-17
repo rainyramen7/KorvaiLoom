@@ -196,6 +196,10 @@ class KorvaiViewModel(
         viewModelScope.launch { repository.setHapticsEnabled(next) }
     }
 
+    fun onUpdateWeaverName(name: String) {
+        viewModelScope.launch { repository.setWeaverName(name) }
+    }
+
     private fun checkSolveAndUpdate(current: LoomUiState, updated: LoomState) {
         if (KorvaiLoomEngine.isSolved(updated)) {
             val snapshot = KorvaiLoomEngine.buildWovenSnapshot(updated)
