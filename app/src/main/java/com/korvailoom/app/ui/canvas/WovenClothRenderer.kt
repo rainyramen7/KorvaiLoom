@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import com.korvailoom.app.domain.model.SilkColor
 import com.korvailoom.app.domain.model.WovenCell
 import com.korvailoom.app.domain.model.WovenSnapshot
+import com.korvailoom.app.ui.sensor.TiltShimmerMath
+import com.korvailoom.app.ui.sensor.rememberTiltOffsetState
 import com.korvailoom.app.ui.theme.KorvaiColors
 import com.korvailoom.app.ui.theme.KorvaiTheme
 import com.korvailoom.app.ui.theme.baseColor
@@ -416,17 +418,26 @@ object WovenClothRenderer {
     )
 }
 
+private class TiltCombinedPhaseState(
+    private val ambient: State<Float>,
+    private val tilt: State<Float>
+) : State<Float> {
+    override val value: Float
+        get() = TiltShimmerMath.combinePhase(ambient.value, tilt.value)
+}
+
 @Composable
 fun rememberShimmerPhaseState(
     enabled: Boolean = true,
     durationMillis: Int = 4800,
-    label: String = "zariShimmer"
+    label: String = "zariShimmer",
+    tiltReactive: Boolean = true
 ): State<Float> {
     if (!enabled) {
         return remember { mutableFloatStateOf(0f) }
     }
     val infiniteTransition = rememberInfiniteTransition(label = label)
-    return infiniteTransition.animateFloat(
+    val ambientState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -435,6 +446,9 @@ fun rememberShimmerPhaseState(
         ),
         label = "${label}Phase"
     )
+    if (!tiltReactive) return ambientState
+    val tiltState = rememberTiltOffsetState(enabled = true)
+    return remember(ambientState, tiltState) { TiltCombinedPhaseState(ambientState, tiltState) }
 }
 
 @Composable
