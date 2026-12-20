@@ -40,6 +40,11 @@ object SareeShareCardRenderer {
     private const val COLOR_ROSEWOOD_DARK = 0xFF2B140B.toInt()
     private const val COLOR_ROSEWOOD_LIGHT = 0xFF6B3E26.toInt()
 
+    private val TYPEFACE_SANS = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    private val TYPEFACE_SANS_BOLD = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    private val TYPEFACE_SERIF_BOLD = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+    private val TYPEFACE_SERIF_ITALIC = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+
     fun renderBitmap(
         saree: SareeChapter,
         bands: List<WovenSnapshot>,
@@ -105,7 +110,7 @@ object SareeShareCardRenderer {
             textAlign = Paint.Align.CENTER
             textSize = 24f
             letterSpacing = 0.14f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = TYPEFACE_SANS
         }
         canvas.drawText(
             headerEyebrow ?: "${saree.volume.englishName.uppercase()} · SAREE ${saree.index + 1} OF 10",
@@ -118,7 +123,7 @@ object SareeShareCardRenderer {
             color = COLOR_ZARI_ACCENT
             textAlign = Paint.Align.CENTER
             textSize = 42f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = TYPEFACE_SANS_BOLD
         }
         canvas.drawText(saree.tamilName, cx, 174f, tamilPaint)
 
@@ -126,7 +131,7 @@ object SareeShareCardRenderer {
             color = COLOR_INK
             textAlign = Paint.Align.CENTER
             textSize = 56f
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            typeface = TYPEFACE_SERIF_BOLD
         }
         drawFittedCenteredText(
             canvas = canvas,
@@ -219,7 +224,7 @@ object SareeShareCardRenderer {
             color = COLOR_MUTED
             textAlign = Paint.Align.CENTER
             textSize = 26f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = TYPEFACE_SANS
         }
         drawFittedCenteredText(
             canvas = canvas,
@@ -247,7 +252,7 @@ object SareeShareCardRenderer {
             color = COLOR_INK
             textAlign = Paint.Align.CENTER
             textSize = 38f
-            typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+            typeface = TYPEFACE_SERIF_ITALIC
         }
         drawFittedCenteredText(
             canvas = canvas,
@@ -265,7 +270,7 @@ object SareeShareCardRenderer {
             textAlign = Paint.Align.CENTER
             textSize = 21f
             letterSpacing = 0.22f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = TYPEFACE_SANS_BOLD
         }
         canvas.drawText("KORVAI LOOM · KANCHIPURAM SILK", cx, layout.height - 86f, footerPaint)
 
@@ -313,19 +318,39 @@ object SareeShareCardRenderer {
         val tileSize = bottom - top
         if (tileSize <= 0f || bandW <= 0f) return
 
+        // Pre-render the band's single tile once into a small offscreen bitmap and stamp across the band
+        val tilePx = ceil(tileSize).toInt().coerceAtLeast(1)
+        val tileBitmap = Bitmap.createBitmap(tilePx, tilePx, Bitmap.Config.ARGB_8888)
+        val tileCanvas = Canvas(tileBitmap)
+        drawWovenTile(tileCanvas, snapshot, 0f, 0f, tilePx.toFloat(), mirrorX = false, paint = paint)
+
+        val dstRect = RectF()
+        val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
         canvas.save()
         canvas.clipRect(left, top, right, bottom)
+        try {
+            val centerX = left + (bandW - tileSize) / 2f
+            val tilesEachSide = ceil((bandW / 2f) / tileSize).toInt() + 1
 
-        val centerX = left + (bandW - tileSize) / 2f
-        val tilesEachSide = ceil((bandW / 2f) / tileSize).toInt() + 1
-
-        for (offset in -tilesEachSide..tilesEachSide) {
-            val tx = centerX + offset * tileSize
-            if (tx + tileSize < left || tx > right) continue
-            val mirror = snapshot.mirrorRepeat && (abs(offset) % 2 == 1)
-            drawWovenTile(canvas, snapshot, tx, top, tileSize, mirror, paint)
+            for (offset in -tilesEachSide..tilesEachSide) {
+                val tx = centerX + offset * tileSize
+                if (tx + tileSize < left || tx > right) continue
+                val mirror = snapshot.mirrorRepeat && (abs(offset) % 2 == 1)
+                if (mirror) {
+                    canvas.save()
+                    canvas.scale(-1f, 1f, tx + tileSize * 0.5f, top)
+                    dstRect.set(tx, top, tx + tileSize, bottom)
+                    canvas.drawBitmap(tileBitmap, null, dstRect, bitmapPaint)
+                    canvas.restore()
+                } else {
+                    dstRect.set(tx, top, tx + tileSize, bottom)
+                    canvas.drawBitmap(tileBitmap, null, dstRect, bitmapPaint)
+                }
+            }
+        } finally {
+            canvas.restore()
+            tileBitmap.recycle()
         }
-        canvas.restore()
     }
 
     private fun drawWovenTile(

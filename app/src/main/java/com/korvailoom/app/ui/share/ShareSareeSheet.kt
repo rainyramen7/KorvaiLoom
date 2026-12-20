@@ -79,11 +79,11 @@ fun ShareSareeSheet(
     var shareError by remember { mutableStateOf<String?>(null) }
     var hasRenderedOnce by remember(saree.id) { mutableStateOf(false) }
 
-    // Render crisp half-scale preview (540x675, 4x less RAM) immediately on open, debounced while typing
+    // Render crisp half-scale preview (540x675, 4x less RAM) immediately on open, debounced while typing.
+    // Weaver name is persisted cleanly on dismiss / share to avoid disk writes & parent recompositions per keystroke.
     LaunchedEffect(saree.id, saree.englishName, bands, nameInput, headerEyebrow, customColophon) {
         if (hasRenderedOnce) {
             delay(150)
-            onUpdateWeaverName(nameInput)
         }
         val rendered = withContext(Dispatchers.Default) {
             SareeShareCardRenderer.renderBitmap(

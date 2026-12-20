@@ -181,6 +181,10 @@ private class LoomStaticDrawCache {
     lateinit var shadowStrokeButt: Stroke
     lateinit var rimStrokeButt: Stroke
     lateinit var bodyStrokeButt: Stroke
+    lateinit var sheenMetallicRoundRing: Array<Stroke>
+    lateinit var sheenNormalRoundRing: Array<Stroke>
+    lateinit var sheenMetallicButtRing: Array<Stroke>
+    lateinit var sheenNormalButtRing: Array<Stroke>
 
     var shuttleRadius: Float = 0f
     var shuttlePulseBase: Float = 0f
@@ -206,6 +210,7 @@ private class LoomStaticDrawCache {
     var pipingMinH: Float = 0f
     var pipingMaxH: Float = 0f
     lateinit var zariPipingBrush: Brush
+    lateinit var tilingSheenCache: WovenClothRenderer.BandSheenCache
     lateinit var bracketStroke: Stroke
     var occupiedCellSize: Size = Size.Zero
 
@@ -277,6 +282,24 @@ private class LoomStaticDrawCache {
         rimStrokeButt = Stroke(width = strokeWidth + 2.5f, cap = StrokeCap.Butt, join = StrokeJoin.Round)
         bodyStrokeButt = Stroke(width = strokeWidth * 0.84f, cap = StrokeCap.Butt, join = StrokeJoin.Round)
 
+        // Pre-build 15-step dash phase ring (period = 9 + 6 = 15px) for 0 per-frame PathEffect/Stroke allocations
+        val dashSteps = 15
+        val effects = Array(dashSteps) { step ->
+            PathEffect.dashPathEffect(BRAID_DASH_INTERVALS, phase = -step.toFloat())
+        }
+        sheenMetallicRoundRing = Array(dashSteps) { step ->
+            Stroke(width = strokeWidth * 0.28f, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effects[step])
+        }
+        sheenNormalRoundRing = Array(dashSteps) { step ->
+            Stroke(width = strokeWidth * 0.19f, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effects[step])
+        }
+        sheenMetallicButtRing = Array(dashSteps) { step ->
+            Stroke(width = strokeWidth * 0.28f, cap = StrokeCap.Butt, join = StrokeJoin.Round, pathEffect = effects[step])
+        }
+        sheenNormalButtRing = Array(dashSteps) { step ->
+            Stroke(width = strokeWidth * 0.19f, cap = StrokeCap.Butt, join = StrokeJoin.Round, pathEffect = effects[step])
+        }
+
         shuttleRadius = cellSize * 0.34f
         shuttlePulseBase = with(density) { 3.dp.toPx() }
         shuttlePulseAmp = with(density) { 2.5.dp.toPx() }
@@ -345,6 +368,7 @@ private class LoomStaticDrawCache {
             startX = stripLeft,
             endX = stripRight
         )
+        tilingSheenCache = WovenClothRenderer.BandSheenCache.create(stripWidth, endTileSize)
         bracketStroke = Stroke(
             width = with(density) { 1.6.dp.toPx() },
             pathEffect = CENTER_BRACKET_DASH_EFFECT
@@ -716,20 +740,9 @@ private fun DrawScope.drawPlayingOrBeatUp(
         // Draw silk paths in two passes so at Korvai Crossings vertical warp threads pass OVER horizontal weft!
         val silkPaths = pathCache.silkPaths
         if (silkPaths.isNotEmpty()) {
-            val dashPhase = -shimmerPhase * 45f
-            val sharedDashEffect = PathEffect.dashPathEffect(BRAID_DASH_INTERVALS, phase = dashPhase)
-            val sheenMetallicRound = Stroke(
-                width = staticCache.strokeWidth * 0.28f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-                pathEffect = sharedDashEffect
-            )
-            val sheenNormalRound = Stroke(
-                width = staticCache.strokeWidth * 0.19f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-                pathEffect = sharedDashEffect
-            )
+            val ringIdx = (((shimmerPhase * 45f).toInt() % 15) + 15) % 15
+            val sheenMetallicRound = staticCache.sheenMetallicRoundRing[ringIdx]
+            val sheenNormalRound = staticCache.sheenNormalRoundRing[ringIdx]
 
             for (i in silkPaths.indices) {
                 val item = silkPaths[i]
@@ -745,18 +758,8 @@ private fun DrawScope.drawPlayingOrBeatUp(
 
             val warps = pathCache.crossingWarps
             if (warps.isNotEmpty()) {
-                val sheenMetallicButt = Stroke(
-                    width = staticCache.strokeWidth * 0.28f,
-                    cap = StrokeCap.Butt,
-                    join = StrokeJoin.Round,
-                    pathEffect = sharedDashEffect
-                )
-                val sheenNormalButt = Stroke(
-                    width = staticCache.strokeWidth * 0.19f,
-                    cap = StrokeCap.Butt,
-                    join = StrokeJoin.Round,
-                    pathEffect = sharedDashEffect
-                )
+                val sheenMetallicButt = staticCache.sheenMetallicButtRing[ringIdx]
+                val sheenNormalButt = staticCache.sheenNormalButtRing[ringIdx]
                 val castShadowWidth = staticCache.strokeWidth + 6f
                 for (i in warps.indices) {
                     val warp = warps[i]
@@ -1012,7 +1015,15 @@ private fun DrawScope.drawContinuousTilingReveal(
             alpha = selvedgeAlpha
         )
         with(WovenClothRenderer) {
-            drawZariPipingGlint(stripLeft, centerY - pipingH, stripWidth, pipingH, shimmerPhase, alpha = selvedgeAlpha)
+            drawZariPipingGlint(
+                stripLeft,
+                centerY - pipingH,
+                stripWidth,
+                pipingH,
+                shimmerPhase,
+                alpha = selvedgeAlpha,
+                sheenCache = staticCache.tilingSheenCache
+            )
         }
         drawRect(
             brush = staticCache.zariPipingBrush,
@@ -1021,7 +1032,15 @@ private fun DrawScope.drawContinuousTilingReveal(
             alpha = selvedgeAlpha
         )
         with(WovenClothRenderer) {
-            drawZariPipingGlint(stripLeft, centerY + tileSize, stripWidth, pipingH, shimmerPhase, alpha = selvedgeAlpha)
+            drawZariPipingGlint(
+                stripLeft,
+                centerY + tileSize,
+                stripWidth,
+                pipingH,
+                shimmerPhase,
+                alpha = selvedgeAlpha,
+                sheenCache = staticCache.tilingSheenCache
+            )
         }
     }
 
@@ -1050,7 +1069,8 @@ private fun DrawScope.drawContinuousTilingReveal(
                     shimmerPhase = shimmerPhase,
                     alpha = repeatAlpha,
                     beamCenterX = beamX,
-                    beamRadiusPx = beamRadius
+                    beamRadiusPx = beamRadius,
+                    bucketOverride = TileDetailBucket.LARGE
                 )
             }
         }
@@ -1064,7 +1084,8 @@ private fun DrawScope.drawContinuousTilingReveal(
                 mirrorX = false,
                 shimmerPhase = shimmerPhase,
                 beamCenterX = beamX,
-                beamRadiusPx = beamRadius
+                beamRadiusPx = beamRadius,
+                bucketOverride = TileDetailBucket.LARGE
             )
         }
 
@@ -1074,7 +1095,8 @@ private fun DrawScope.drawContinuousTilingReveal(
                 drawMetallicSheenOverlay(
                     bandRect = Rect(stripLeft, centerY, stripRight, centerY + tileSize),
                     lightPosition = shimmerPhase,
-                    alpha = sheenAlpha
+                    alpha = sheenAlpha,
+                    sheenCache = staticCache.tilingSheenCache
                 )
             }
         }

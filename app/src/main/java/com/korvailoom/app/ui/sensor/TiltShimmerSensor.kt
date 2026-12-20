@@ -7,52 +7,52 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.math.abs
 
 @Stable
 class TiltLightSensorState(
     val lightPosition: State<Float>,
-    val hasHardwareSensor: State<Boolean>
+    val hasHardwareSensor: Boolean
 )
 
 /**
  * Responsive, lifecycle-aware gravity tilt light position in [0.02f, 0.98f] for metallic Zari.
- * Uses SENSOR_DELAY_GAME (~50Hz) with crisp low-pass smoothing so specular light tracks the user's
- * hand smoothly without lag or jitter, and unregisters cleanly on ON_PAUSE and disposal.
+ * Uses SENSOR_DELAY_GAME (~50Hz) with crisp low-pass smoothing and an epsilon deadband so
+ * resting MEMS noise causes 0 GPU redraws/sec, while wrist tilt tracks smoothly and immediately.
  */
 @Composable
 fun rememberTiltLightSensorState(enabled: Boolean): TiltLightSensorState {
+    val context = LocalContext.current
+    val sensorInfo = remember(context) {
+        val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val sensor = manager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+            ?: manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        manager to sensor
+    }
+    val hasHardwareSensor = sensorInfo.first != null && sensorInfo.second != null
     val lightState = remember { mutableFloatStateOf(0.5f) }
-    val hasSensorState = remember { mutableStateOf(false) }
 
-    if (!enabled) {
-        if (lightState.floatValue != 0.5f) lightState.floatValue = 0.5f
-        if (hasSensorState.value) hasSensorState.value = false
-        return remember(lightState, hasSensorState) {
-            TiltLightSensorState(lightState, hasSensorState)
+    LaunchedEffect(enabled) {
+        if (!enabled && lightState.floatValue != 0.5f) {
+            lightState.floatValue = 0.5f
         }
     }
 
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    if (enabled && hasHardwareSensor) {
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(sensorInfo, lifecycleOwner) {
+            val sensorManager = sensorInfo.first!!
+            val sensor = sensorInfo.second!!
 
-    DisposableEffect(context, lifecycleOwner, enabled) {
-        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        val sensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
-            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-
-        if (sensorManager == null || sensor == null) {
-            hasSensorState.value = false
-            onDispose {}
-        } else {
             var filtered = lightState.floatValue
             var initialized = false
             val listener = object : SensorEventListener {
@@ -64,10 +64,13 @@ fun rememberTiltLightSensorState(enabled: Boolean): TiltLightSensorState {
                         initialized = true
                         target
                     } else {
-                        TiltShimmerMath.smooth(filtered, target, alpha = 0.28f)
+                        val next = TiltShimmerMath.smooth(filtered, target, alpha = 0.28f)
+                        if (abs(target - next) < 0.0008f) target else next
                     }
-                    lightState.floatValue = filtered
-                    if (!hasSensorState.value) hasSensorState.value = true
+                    // Deadband prevents sub-pixel MEMS noise from waking GPU at 50Hz while resting
+                    if (abs(filtered - lightState.floatValue) >= 0.0018f) {
+                        lightState.floatValue = filtered
+                    }
                 }
 
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -81,7 +84,6 @@ fun rememberTiltLightSensorState(enabled: Boolean): TiltLightSensorState {
                         sensor,
                         SensorManager.SENSOR_DELAY_GAME
                     )
-                    if (registered) hasSensorState.value = true
                 }
             }
             fun unregister() {
@@ -111,7 +113,7 @@ fun rememberTiltLightSensorState(enabled: Boolean): TiltLightSensorState {
         }
     }
 
-    return remember(lightState, hasSensorState) {
-        TiltLightSensorState(lightState, hasSensorState)
+    return remember(lightState, hasHardwareSensor) {
+        TiltLightSensorState(lightState, hasHardwareSensor)
     }
 }

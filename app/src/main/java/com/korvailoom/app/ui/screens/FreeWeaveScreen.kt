@@ -54,9 +54,16 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -127,7 +134,7 @@ fun FreeWeaveScreen(
 
     fun applyPaint(cell: GridCell, recordUndo: Boolean): Boolean {
         val updated = FreeWeaveEngine.paintCell(state, cell, recordUndo)
-        if (updated !== state && updated != state) {
+        if (updated !== state) {
             state = updated
             if (soundEnabled) soundEngine?.playShuttleTick()
             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -267,6 +274,7 @@ fun FreeWeaveScreen(
                 WovenBorderStrip(
                     snapshot = liveSnapshot,
                     highlightCenterTile = true,
+                    cacheTile = false,
                     shimmerPhaseProvider = shimmerPhaseProvider,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -422,6 +430,7 @@ fun FreeWeaveScreen(
                 WovenBorderStrip(
                     snapshot = liveSnapshot,
                     highlightCenterTile = true,
+                    cacheTile = false,
                     shimmerPhaseProvider = shimmerPhaseProvider,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -573,6 +582,7 @@ private fun FreeWeavePaintingLoom(
     modifier: Modifier = Modifier
 ) {
     val latestPaint by rememberUpdatedState(onPaintCell)
+    val latestState by rememberUpdatedState(state)
     val gridSize = state.gridSize
 
     Box(
@@ -617,7 +627,7 @@ private fun FreeWeavePaintingLoom(
             .drawWithCache {
                 val frameInset = size.width * 0.055f
                 val boardSize = size.width - frameInset * 2f
-                val cellSize = boardSize / state.gridSize
+                val cellSize = boardSize / gridSize
                 val rosewoodBrush = Brush.linearGradient(
                     colors = listOf(
                         KorvaiColors.RosewoodDark,
@@ -630,8 +640,25 @@ private fun FreeWeavePaintingLoom(
                 val symmetryPathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
                 val frameTrimStroke = Stroke(width = 1.8f)
                 val innerShadowStroke = Stroke(width = 2.5f)
+                val boardTopLeft = Offset(frameInset, frameInset)
+                val boardRectSize = Size(boardSize, boardSize)
+
+                // Pre-bake 2x2 plain-weave micro-stitch tile into a repeating ShaderBrush (1 drawRect vs 576!)
+                val stitchPx = (cellSize * 0.5f).toInt().coerceAtLeast(4)
+                val stitchTile = ImageBitmap(stitchPx, stitchPx)
+                val stitchDraw = CanvasDrawScope()
+                val halfStitch = stitchPx * 0.5f
+                val halfSize = Size(halfStitch, halfStitch)
+                stitchDraw.draw(this, LayoutDirection.Ltr, Canvas(stitchTile), Size(stitchPx.toFloat(), stitchPx.toFloat())) {
+                    drawRect(Color(0x24FFFAE6), Offset.Zero, halfSize)
+                    drawRect(Color(0x30000000), Offset(halfStitch, 0f), halfSize)
+                    drawRect(Color(0x30000000), Offset(0f, halfStitch), halfSize)
+                    drawRect(Color(0x24FFFAE6), Offset(halfStitch, halfStitch), halfSize)
+                }
+                val microWeaveBrush = ShaderBrush(ImageShader(stitchTile, TileMode.Repeated, TileMode.Repeated))
 
                 onDrawBehind {
+                    val cur = latestState
                     // Carved rosewood outer frame
                     drawRoundRect(
                         brush = rosewoodBrush,
@@ -648,40 +675,36 @@ private fun FreeWeavePaintingLoom(
                         style = frameTrimStroke
                     )
 
-                    // Woven silk cells with 4x4 plain-weave micro-texture
-                    val n = state.gridSize
-                    val steps = 4
-                    val sub = cellSize / steps
+                    // Base silk cells + metallic glint highlight
+                    val n = cur.gridSize
+                    val cellDrawSize = Size(cellSize + 0.6f, cellSize + 0.6f)
                     for (r in 0 until n) {
-                        val row = state.cells.getOrNull(r) ?: continue
+                        val row = cur.cells.getOrNull(r) ?: continue
+                        val y = frameInset + r * cellSize
                         for (c in 0 until n) {
                             val silk = row.getOrNull(c) ?: continue
                             val x = frameInset + c * cellSize
-                            val y = frameInset + r * cellSize
-
                             drawRect(
                                 color = silk.baseColor(),
                                 topLeft = Offset(x, y),
-                                size = Size(cellSize + 0.6f, cellSize + 0.6f)
+                                size = cellDrawSize
                             )
-
-                            val overTint = if (silk.isMetallic) {
-                                Color(0x52FFFAE6)
-                            } else {
-                                Color(0x22FFFAE6)
-                            }
-                            val underTint = Color(0x30000000)
-                            for (sy in 0 until steps) {
-                                for (sx in 0 until steps) {
-                                    drawRect(
-                                        color = if ((sx + sy) % 2 == 0) overTint else underTint,
-                                        topLeft = Offset(x + sx * sub, y + sy * sub),
-                                        size = Size(sub + 0.3f, sub + 0.3f)
-                                    )
-                                }
+                            if (silk.isMetallic) {
+                                drawRect(
+                                    color = Color(0x28FFFBE0),
+                                    topLeft = Offset(x, y),
+                                    size = cellDrawSize
+                                )
                             }
                         }
                     }
+
+                    // Single GPU shader pass for entire plain-weave micro-stitch texture
+                    drawRect(
+                        brush = microWeaveBrush,
+                        topLeft = boardTopLeft,
+                        size = boardRectSize
+                    )
 
                     // Draft grid lines so painting individual silk intersections feels tactile & exact
                     val lineColor = Color(0x38FFF8E8)
@@ -702,7 +725,7 @@ private fun FreeWeavePaintingLoom(
                     }
 
                     // Subtle golden vertical symmetry guide when horizontal mirror symmetry is active
-                    if (state.symmetryHorizontal) {
+                    if (cur.symmetryHorizontal) {
                         val midX = frameInset + boardSize / 2f
                         drawLine(
                             color = Color(0xC8FFF2B8),
@@ -716,8 +739,8 @@ private fun FreeWeavePaintingLoom(
                     // Inner recessed shadow trim
                     drawRect(
                         color = Color(0x552B140B),
-                        topLeft = Offset(frameInset, frameInset),
-                        size = Size(boardSize, boardSize),
+                        topLeft = boardTopLeft,
+                        size = boardRectSize,
                         style = innerShadowStroke
                     )
                 }
@@ -732,6 +755,11 @@ private fun SilkSpoolSwatch(
     onClick: () -> Unit
 ) {
     val ringColor = if (selected) KorvaiColors.ZariAccent else KorvaiColors.HairlineBorder
+    val spoolBrush = remember(color) {
+        Brush.verticalGradient(
+            colors = listOf(color.highlightColor(), color.baseColor(), color.shadowColor())
+        )
+    }
     Box(
         modifier = Modifier
             .size(44.dp)
@@ -749,11 +777,7 @@ private fun SilkSpoolSwatch(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(color.highlightColor(), color.baseColor(), color.shadowColor())
-                    )
-                ),
+                .background(spoolBrush),
             contentAlignment = Alignment.Center
         ) {
             if (color.isMetallic) {

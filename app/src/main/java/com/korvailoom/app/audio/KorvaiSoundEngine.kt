@@ -72,7 +72,12 @@ class KorvaiSoundEngine(context: Context) {
                 val file = File(sfxDir, "$name.wav")
                 if (!file.exists() || file.length() <= 44L) {
                     val wav = CarnaticWaveSynth.encodeWav(pcmProvider())
-                    file.writeBytes(wav)
+                    val tmp = File(sfxDir, "$name.wav.tmp")
+                    tmp.writeBytes(wav)
+                    if (!tmp.renameTo(file)) {
+                        file.writeBytes(wav)
+                        tmp.delete()
+                    }
                 }
                 if (released.get()) return 0
                 return pool.load(file.absolutePath, 1)
