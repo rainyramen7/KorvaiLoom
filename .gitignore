@@ -12,3 +12,4 @@
 .superpowers/
 *.jks
 keystore.properties
+play-store-assets/
