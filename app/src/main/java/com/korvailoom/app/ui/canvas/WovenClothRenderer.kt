@@ -273,26 +273,25 @@ object WovenClothRenderer {
         SilkColor.Z.shadowColor()
     )
 
-    // Broad warm silk lustre band + crisp champagne-gold metallic specular blade
-    internal val SILK_LUSTRE_COLORS = listOf(
+    // Single wide, velvety warm-gold silk satin roll (soft multi-stop falloff, never washes out dyes)
+    internal val SILK_SATIN_SHEEN_COLORS = listOf(
         Color.Transparent,
-        Color(0x36FFF6CC),
-        Color.Transparent
-    )
-
-    internal val ZARI_CORE_SHEEN_COLORS = listOf(
-        Color.Transparent,
-        Color(0x58FFFCE3),
+        Color(0x07FFF5D2),
+        Color(0x16FFF5D2),
+        Color(0x24FFF5D2),
+        Color(0x16FFF5D2),
+        Color(0x07FFF5D2),
         Color.Transparent
     )
 
     internal val ZARI_PIPING_GLINT_COLORS = listOf(
         Color.Transparent,
-        Color(0xD6FFFCE3),
+        Color(0x26FFF6D6),
+        Color(0x5CFFF6D6),
+        Color(0x26FFF6D6),
         Color.Transparent
     )
 
-    private val METALLIC_GLINT_COLOR = Color(0xFFFFFCE0)
     private val DIRECT_WEAVE_HI_METALLIC = Color(0x55FFFAE6)
     private val DIRECT_WEAVE_HI_NORMAL = Color(0x22FFFAE6)
     private val DIRECT_WEAVE_SHADOW = Color(0x33000000)
@@ -300,36 +299,28 @@ object WovenClothRenderer {
     private val CENTER_TILE_BORDER_COLOR = Color(0xCCFFF2B3)
 
     /**
-     * Origin-centered gradient brushes pre-built once in drawWithCache so per-frame sheen &
+     * Origin-centered gradient brushes pre-built once in drawWithCache so per-frame satin sheen &
      * piping glints translate via GPU matrix with ZERO Brush / native Shader allocations.
      */
     internal class BandSheenCache(
-        val broadHalfW: Float,
-        val coreHalfW: Float,
+        val satinHalfW: Float,
         val pipingHalfW: Float,
-        val broadSheenBrush: Brush,
-        val coreSheenBrush: Brush,
+        val satinSheenBrush: Brush,
         val pipingGlintBrush: Brush
     ) {
         companion object {
-            fun create(bandWidth: Float, bandHeight: Float): BandSheenCache {
-                val slant = (bandHeight * 0.38f).coerceIn(14f, 52f)
-                val broadHalfW = (bandWidth * 0.28f).coerceAtLeast(48f)
-                val coreHalfW = (bandWidth * 0.11f).coerceAtLeast(22f)
-                val pipingHalfW = (bandWidth * 0.15f).coerceAtLeast(26f)
+            fun create(clothWidth: Float, clothHeight: Float): BandSheenCache {
+                val slant = (clothHeight * 0.28f).coerceIn(16f, 64f)
+                // Wide feathered satin roll (~68% of cloth width each side) for seamless silk lustre
+                val satinHalfW = (clothWidth * 0.68f).coerceAtLeast(120f)
+                val pipingHalfW = (clothWidth * 0.34f).coerceAtLeast(64f)
                 return BandSheenCache(
-                    broadHalfW = broadHalfW + slant * 0.5f,
-                    coreHalfW = coreHalfW + slant,
+                    satinHalfW = satinHalfW + slant,
                     pipingHalfW = pipingHalfW,
-                    broadSheenBrush = Brush.linearGradient(
-                        colors = SILK_LUSTRE_COLORS,
-                        start = Offset(-broadHalfW - slant * 0.5f, 0f),
-                        end = Offset(broadHalfW + slant * 0.5f, bandHeight)
-                    ),
-                    coreSheenBrush = Brush.linearGradient(
-                        colors = ZARI_CORE_SHEEN_COLORS,
-                        start = Offset(-coreHalfW - slant, 0f),
-                        end = Offset(coreHalfW + slant, bandHeight)
+                    satinSheenBrush = Brush.linearGradient(
+                        colors = SILK_SATIN_SHEEN_COLORS,
+                        start = Offset(-satinHalfW - slant, 0f),
+                        end = Offset(satinHalfW + slant, clothHeight)
                     ),
                     pipingGlintBrush = Brush.horizontalGradient(
                         colors = ZARI_PIPING_GLINT_COLORS,
@@ -356,21 +347,13 @@ object WovenClothRenderer {
         val n = snapshot.gridSize
         if (n <= 0 || tileSize <= 0f || alpha <= 0f) return
 
-        val cellSize = tileSize / n
-        val tileNearBeam = cellSize >= 10f &&
-            topLeft.x + tileSize >= beamCenterX - beamRadiusPx * 2.2f &&
-            topLeft.x <= beamCenterX + beamRadiusPx * 2.2f
-
         if (!cacheTile) {
             drawWovenTileDirect(
                 snapshot = snapshot,
                 topLeft = topLeft,
                 tileSize = tileSize,
                 mirrorX = mirrorX,
-                alpha = alpha,
-                beamCenterX = beamCenterX,
-                beamRadiusPx = beamRadiusPx,
-                tileNearBeam = tileNearBeam
+                alpha = alpha
             )
             return
         }
@@ -414,28 +397,6 @@ object WovenClothRenderer {
                 filterQuality = FilterQuality.Medium
             )
         }
-
-        // Spatially-locked metallic Zari specular ignition (culled off-beam and on compact thumbnails)
-        val rows = cached.metallicRows
-        if (tileNearBeam && rows.isNotEmpty()) {
-            val cols = cached.metallicCols
-            val halfCell = cellSize * 0.5f
-            val metallicSize = Size(cellSize + 0.5f, cellSize + 0.5f)
-            for (i in rows.indices) {
-                val drawCol = if (mirrorX) n - 1 - cols[i] else cols[i]
-                val cx = topLeft.x + drawCol * cellSize
-                val cy = topLeft.y + rows[i] * cellSize
-                val slantedCellX = cx + halfCell + (rows[i] - n * 0.5f) * cellSize * 0.22f
-                val glint = TiltShimmerMath.metallicCellGlint(slantedCellX, beamCenterX, beamRadiusPx)
-                if (glint > 0.03f) {
-                    drawRect(
-                        color = METALLIC_GLINT_COLOR.copy(alpha = (glint * 0.62f) * alpha),
-                        topLeft = Offset(cx, cy),
-                        size = metallicSize
-                    )
-                }
-            }
-        }
     }
 
     /** Direct lightweight tile renderer for live Free-Weave editing (zero WovenTileCache churn). */
@@ -444,15 +405,11 @@ object WovenClothRenderer {
         topLeft: Offset,
         tileSize: Float,
         mirrorX: Boolean,
-        alpha: Float,
-        beamCenterX: Float,
-        beamRadiusPx: Float,
-        tileNearBeam: Boolean
+        alpha: Float
     ) {
         val n = snapshot.gridSize
         val cellSize = tileSize / n
         val cellDrawSize = Size(cellSize + 0.6f, cellSize + 0.6f)
-        val halfCell = cellSize * 0.5f
         val sub = cellSize * 0.5f
         val subSize = Size(sub + 0.3f, sub + 0.3f)
 
@@ -476,18 +433,6 @@ object WovenClothRenderer {
                 drawRect(DIRECT_WEAVE_SHADOW, Offset(cx + sub, cy), subSize, alpha = alpha)
                 drawRect(DIRECT_WEAVE_SHADOW, Offset(cx, cy + sub), subSize, alpha = alpha)
                 drawRect(hiColor, Offset(cx + sub, cy + sub), subSize, alpha = alpha)
-
-                if (tileNearBeam && silk.isMetallic) {
-                    val slantedCellX = cx + halfCell + (r - n * 0.5f) * cellSize * 0.22f
-                    val glint = TiltShimmerMath.metallicCellGlint(slantedCellX, beamCenterX, beamRadiusPx)
-                    if (glint > 0.03f) {
-                        drawRect(
-                            color = METALLIC_GLINT_COLOR.copy(alpha = (glint * 0.62f) * alpha),
-                            topLeft = Offset(cx, cy),
-                            size = cellDrawSize
-                        )
-                    }
-                }
             }
         }
     }
@@ -496,25 +441,28 @@ object WovenClothRenderer {
         bandRect: Rect,
         lightPosition: Float,
         alpha: Float = 1f,
-        sheenCache: BandSheenCache? = null
+        sheenCache: BandSheenCache? = null,
+        shaderTop: Float = bandRect.top,
+        shaderHeight: Float = bandRect.height
     ) {
         if (bandRect.width <= 0f || bandRect.height <= 0f || alpha <= 0f) return
         val beamX = bandRect.left + lightPosition * bandRect.width
-        val cache = sheenCache ?: BandSheenCache.create(bandRect.width, bandRect.height)
+        val cache = sheenCache ?: BandSheenCache.create(bandRect.width, shaderHeight)
 
-        translate(left = beamX, top = bandRect.top) {
-            drawRect(
-                brush = cache.broadSheenBrush,
-                topLeft = Offset(-cache.broadHalfW, 0f),
-                size = Size(cache.broadHalfW * 2f, bandRect.height),
-                alpha = alpha
-            )
-            drawRect(
-                brush = cache.coreSheenBrush,
-                topLeft = Offset(-cache.coreHalfW, 0f),
-                size = Size(cache.coreHalfW * 2f, bandRect.height),
-                alpha = alpha
-            )
+        clipRect(
+            left = bandRect.left,
+            top = bandRect.top,
+            right = bandRect.right,
+            bottom = bandRect.bottom
+        ) {
+            translate(left = beamX, top = shaderTop) {
+                drawRect(
+                    brush = cache.satinSheenBrush,
+                    topLeft = Offset(-cache.satinHalfW, 0f),
+                    size = Size(cache.satinHalfW * 2f, shaderHeight),
+                    alpha = alpha
+                )
+            }
         }
     }
 
@@ -551,15 +499,14 @@ object WovenClothRenderer {
         cachedZariBrush: Brush? = null,
         cachedHighlightStroke: Stroke? = null,
         cachedSheen: BandSheenCache? = null,
-        cacheTile: Boolean = true
+        cacheTile: Boolean = true,
+        drawSheen: Boolean = true
     ) {
         val tileSize = bandRect.height
         if (tileSize <= 0f || bandRect.width <= 0f) return
 
         val centerX = bandRect.left + (bandRect.width - tileSize) / 2f
         val tilesEachSide = ceil((bandRect.width / 2f) / tileSize).toInt() + 1
-        val beamX = bandRect.left + shimmerPhase * bandRect.width
-        val beamRadius = (bandRect.width * 0.22f).coerceAtLeast(tileSize * 0.55f)
 
         if (drawSelvedgePiping) {
             val pipingH = (tileSize * 0.07f).coerceIn(2.5.dp.toPx(), 5.5.dp.toPx())
@@ -598,18 +545,17 @@ object WovenClothRenderer {
                     tileSize = tileSize,
                     mirrorX = mirror,
                     shimmerPhase = shimmerPhase,
-                    beamCenterX = beamX,
-                    beamRadiusPx = beamRadius,
                     cacheTile = cacheTile
                 )
             }
 
-            // Dual-layer tilt-reactive diagonal metallic zari sheen (0 per-frame shader allocations)
-            drawMetallicSheenOverlay(
-                bandRect = bandRect,
-                lightPosition = shimmerPhase,
-                sheenCache = cachedSheen
-            )
+            if (drawSheen) {
+                drawMetallicSheenOverlay(
+                    bandRect = bandRect,
+                    lightPosition = shimmerPhase,
+                    sheenCache = cachedSheen
+                )
+            }
         }
 
         if (highlightCenterTile) {
@@ -768,8 +714,9 @@ fun StackedSareePreview(
             }
             val dividerSize = Size(size.width, zariDividerH)
             val bandSize = Size(size.width, bandH)
-            val sheenCache = if (size.width > 0f && bandH > 0f) {
-                WovenClothRenderer.BandSheenCache.create(size.width, bandH)
+            val fullClothRect = Rect(0f, 0f, size.width, size.height)
+            val sheenCache = if (size.width > 0f && size.height > 0f) {
+                WovenClothRenderer.BandSheenCache.create(size.width, size.height)
             } else {
                 null
             }
@@ -789,18 +736,27 @@ fun StackedSareePreview(
 
                 for (i in 0 until count) {
                     val snap = bands.getOrNull(i)
-                    // Coherent diagonal light sheet across all 5 saree bands (clamped, never modulo-wrapped)
-                    val bandLight = (shimmerPhase + (i - (count - 1) * 0.5f) * 0.045f).coerceIn(0f, 1f)
                     if (snap != null) {
                         with(WovenClothRenderer) {
                             drawRepeatingBorderBand(
                                 snapshot = snap,
                                 bandRect = bandRects[i],
-                                shimmerPhase = bandLight,
+                                shimmerPhase = shimmerPhase,
                                 highlightCenterTile = false,
                                 drawSelvedgePiping = false,
-                                cachedSheen = sheenCache
+                                cachedSheen = sheenCache,
+                                drawSheen = false
                             )
+                            // Clipped to this woven band, but anchored to the full cloth gradient (zero seams, matte khadi!)
+                            if (!compact) {
+                                drawMetallicSheenOverlay(
+                                    bandRect = bandRects[i],
+                                    lightPosition = shimmerPhase,
+                                    sheenCache = sheenCache,
+                                    shaderTop = fullClothRect.top,
+                                    shaderHeight = fullClothRect.height
+                                )
+                            }
                         }
                     } else {
                         // Calm unbleached khadi placeholder waiting to be woven
@@ -820,7 +776,7 @@ fun StackedSareePreview(
                     drawRect(brush = zariBrush, topLeft = Offset(0f, y), size = dividerSize)
                     if (hasAnyWoven && (snap != null || bands.getOrNull(i + 1) != null)) {
                         with(WovenClothRenderer) {
-                            drawZariPipingGlint(0f, y, size.width, zariDividerH, bandLight, sheenCache = sheenCache)
+                            drawZariPipingGlint(0f, y, size.width, zariDividerH, shimmerPhase, sheenCache = sheenCache)
                         }
                     }
                     y += zariDividerH
