@@ -273,22 +273,22 @@ object WovenClothRenderer {
         SilkColor.Z.shadowColor()
     )
 
-    // Single wide, velvety warm-gold silk satin roll (soft multi-stop falloff, never washes out dyes)
+    // Smooth 7-stop warm champagne-gold satin roll: clearly visible, soft-feathered, zero hard edges
     internal val SILK_SATIN_SHEEN_COLORS = listOf(
         Color.Transparent,
-        Color(0x07FFF5D2),
-        Color(0x16FFF5D2),
-        Color(0x24FFF5D2),
-        Color(0x16FFF5D2),
-        Color(0x07FFF5D2),
+        Color(0x0DFFF3C4),
+        Color(0x28FFF3C4),
+        Color(0x4CFFF6D6),
+        Color(0x28FFF3C4),
+        Color(0x0DFFF3C4),
         Color.Transparent
     )
 
     internal val ZARI_PIPING_GLINT_COLORS = listOf(
         Color.Transparent,
-        Color(0x26FFF6D6),
-        Color(0x5CFFF6D6),
-        Color(0x26FFF6D6),
+        Color(0x45FFF6D6),
+        Color(0xA6FFF8DC),
+        Color(0x45FFF6D6),
         Color.Transparent
     )
 
@@ -310,17 +310,17 @@ object WovenClothRenderer {
     ) {
         companion object {
             fun create(clothWidth: Float, clothHeight: Float): BandSheenCache {
-                val slant = (clothHeight * 0.28f).coerceIn(16f, 64f)
-                // Wide feathered satin roll (~68% of cloth width each side) for seamless silk lustre
-                val satinHalfW = (clothWidth * 0.68f).coerceAtLeast(120f)
-                val pipingHalfW = (clothWidth * 0.34f).coerceAtLeast(64f)
+                val halfSpan = (clothWidth * 0.30f).coerceAtLeast(68f)
+                // Gentle ~16 deg tilt perpendicular to gradient axis; centered vertically at 0f
+                val tiltY = halfSpan * 0.28f
+                val pipingHalfW = (clothWidth * 0.24f).coerceAtLeast(48f)
                 return BandSheenCache(
-                    satinHalfW = satinHalfW + slant,
+                    satinHalfW = halfSpan,
                     pipingHalfW = pipingHalfW,
                     satinSheenBrush = Brush.linearGradient(
                         colors = SILK_SATIN_SHEEN_COLORS,
-                        start = Offset(-satinHalfW - slant, 0f),
-                        end = Offset(satinHalfW + slant, clothHeight)
+                        start = Offset(-halfSpan, -tiltY),
+                        end = Offset(halfSpan, tiltY)
                     ),
                     pipingGlintBrush = Brush.horizontalGradient(
                         colors = ZARI_PIPING_GLINT_COLORS,
@@ -448,18 +448,21 @@ object WovenClothRenderer {
         if (bandRect.width <= 0f || bandRect.height <= 0f || alpha <= 0f) return
         val beamX = bandRect.left + lightPosition * bandRect.width
         val cache = sheenCache ?: BandSheenCache.create(bandRect.width, shaderHeight)
+        val centerY = shaderTop + shaderHeight * 0.5f
 
+        // Draw across the FULL bandRect width so the tilted LinearGradient fades naturally to Transparent
+        // with zero possibility of hard vertical clipping edges at any angle or tilt position.
         clipRect(
             left = bandRect.left,
             top = bandRect.top,
             right = bandRect.right,
             bottom = bandRect.bottom
         ) {
-            translate(left = beamX, top = shaderTop) {
+            translate(left = beamX, top = centerY) {
                 drawRect(
                     brush = cache.satinSheenBrush,
-                    topLeft = Offset(-cache.satinHalfW, 0f),
-                    size = Size(cache.satinHalfW * 2f, shaderHeight),
+                    topLeft = Offset(bandRect.left - beamX, bandRect.top - centerY),
+                    size = Size(bandRect.width, bandRect.height),
                     alpha = alpha
                 )
             }
@@ -747,16 +750,15 @@ fun StackedSareePreview(
                                 cachedSheen = sheenCache,
                                 drawSheen = false
                             )
-                            // Clipped to this woven band, but anchored to the full cloth gradient (zero seams, matte khadi!)
-                            if (!compact) {
-                                drawMetallicSheenOverlay(
-                                    bandRect = bandRects[i],
-                                    lightPosition = shimmerPhase,
-                                    sheenCache = sheenCache,
-                                    shaderTop = fullClothRect.top,
-                                    shaderHeight = fullClothRect.height
-                                )
-                            }
+                            // Clipped to this woven band, anchored to the full cloth gradient (zero seams, matte khadi!)
+                            drawMetallicSheenOverlay(
+                                bandRect = bandRects[i],
+                                lightPosition = shimmerPhase,
+                                alpha = if (compact) 0.72f else 1f,
+                                sheenCache = sheenCache,
+                                shaderTop = fullClothRect.top,
+                                shaderHeight = fullClothRect.height
+                            )
                         }
                     } else {
                         // Calm unbleached khadi placeholder waiting to be woven
